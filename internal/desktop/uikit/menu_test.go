@@ -31,9 +31,6 @@ func TestMenuButtonDrawsInWindow(t *testing.T) {
 		t.Fatalf("click menu trigger: %v", err)
 	}
 	tt.Frame()
-	if got := tt.Menu(); got != nil {
-		t.Fatalf("the system showed a native menu: %v", got)
-	}
 	for _, want := range []string{"Alpha", "Beta", "More"} {
 		if !tt.HasText(want) {
 			t.Fatalf("drawn menu missing %q; texts=%v", want, tt.Texts())

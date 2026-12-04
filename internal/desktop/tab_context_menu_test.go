@@ -14,6 +14,7 @@ func tabBarTester(a *App, ps *projectState, dark ...bool) *ui.Tester {
 	isDark := len(dark) > 0 && dark[0]
 	theme := uikit.Theme(uikit.PaletteFor(&ui.Theme{Dark: isDark}), isDark)
 	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetMenuPresentation(ui.PopoverMenus)
 		c.SetTheme(theme)
 		ui.Column(c).Fill().Children(func() {
 			a.tabBar(c, theme, ps)
@@ -40,9 +41,6 @@ func TestTabRightClickOpensContextMenu(t *testing.T) {
 
 			if err := tt.RightClick(tabDisplayLabel(tabs[0])); err != nil {
 				t.Fatalf("right-click tab: %v", err)
-			}
-			if got := tt.Menu(); got != nil {
-				t.Fatalf("tab context menu must be drawn in the window, got native menu %v", got)
 			}
 			for _, want := range []string{"Close", "Close Others", "Close to the Right", "Close All"} {
 				if !tt.HasText(want) {

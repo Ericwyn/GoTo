@@ -32,10 +32,9 @@ func SameIcon(ic *ui.SVG) SelectIconFunc {
 // MenuButton, the single drop-down reference (the header's "+" menu): the same
 // 30-DIP trigger, hairline ring, 4-DIP panel padding, 10-DIP radius and 6/8-DIP
 // rows, with the accent wash on the option the pointer or keys are on. Select
-// keeps two things a drawn ui.Menu cannot carry in MyGo v0.7.4: per-option
-// icons (the public MenuItem API has no icon hook) and the controllable
-// open/close spring. Both are deliberate; the surface and interaction model are
-// otherwise identical to every other menu.
+// keeps a single observable Changed signal and its own controllable open/close
+// spring. Both are deliberate; the surface and interaction model are otherwise
+// identical to every other menu.
 //
 // Opening and closing play one shared spring (DropdownTransition): the popup
 // arrives from the trigger and leaves back toward it, while the chevron turns

@@ -14,6 +14,7 @@ import (
 // so the drawn popup uses the same palette-derived theme as the trigger.
 func headerView(a *App, ps *projectState) func(*ui.Context) {
 	return func(c *ui.Context) {
+		c.SetMenuPresentation(ui.PopoverMenus)
 		a.applyTheme(c)
 		a.workspaceHeader(c, c.Theme(), ps)
 	}
@@ -38,9 +39,6 @@ func TestHeaderEnvMenuIsDrawnInWindow(t *testing.T) {
 	}
 	tt.Frame()
 
-	if got := tt.Menu(); got != nil {
-		t.Fatalf("the system showed a native menu: %v", got)
-	}
 	for _, want := range []string{
 		"baseUrl = http://127.0.0.1:4010", // disabled preview row
 		"(none)",
@@ -132,9 +130,6 @@ func TestHeaderNewMenuIsDrawnInWindow(t *testing.T) {
 	}
 	tt.Frame()
 
-	if got := tt.Menu(); got != nil {
-		t.Fatalf("the system showed a native menu: %v", got)
-	}
 	for _, want := range []string{
 		m.NewRequest,
 		m.NewFolder,
@@ -234,10 +229,6 @@ func TestHeaderMenusFollowLightAndDarkTheme(t *testing.T) {
 				t.Fatalf("click env selector: %v", err)
 			}
 			tt.Frame()
-			if got := tt.Menu(); got != nil {
-				t.Fatalf("the system showed a native menu in the %s theme: %v", name, got)
-			}
-
 			// The drawn popup panel uses the theme background (palette BG).
 			item, ok := tt.Find("(none)")
 			if !ok {

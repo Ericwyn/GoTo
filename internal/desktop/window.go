@@ -102,7 +102,7 @@ func nativeWindowOptions(s windowSpec) mygo.WindowOptions {
 func newRealWindow(s windowSpec) window {
 	w := mygo.NewWindow(nativeWindowOptions(s))
 	// WindowOptions has no icon field, so apply the embedded logo right after
-	// construction. MyGo v0.7.4's SetIcon shows it in the title bar / taskbar
+	// construction. MyGo's SetIcon shows it in the title bar / taskbar
 	// on Linux and Windows and is a documented no-op on macOS windows; the mac
 	// Dock icon is set once at startup by Manager.WireApp. A failure is not
 	// fatal: the platform keeps its default icon and the app stays usable.

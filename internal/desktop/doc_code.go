@@ -102,7 +102,7 @@ func (a *App) docCanvasCodeBlock(c *ui.Context, t *ui.Theme, tab *Tab, st *docVi
 	})
 }
 
-// MyGo v0.7.4 keeps preedit in Buffer but exposes no State composition query.
+// MyGo v0.11.1 keeps preedit in Buffer but exposes no State composition query.
 // Read only this boolean through reflection (no unsafe, no private mutation).
 // The version contract is exercised by TestM02NativeCompositionContract; remove
 // this bridge when the upstream State exposes MarkedRange/Composing publicly.

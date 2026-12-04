@@ -200,6 +200,10 @@ func (a *App) View(c *ui.Context) {
 		}
 	}
 	c.SetZoom(a.mgr.cfg.interfaceScale())
+	// GoTo has its own drawn surface and palette. Keep every popup menu in the
+	// window so menus from MyGo widgets match the app instead of switching to
+	// an unrelated system menu midway through the UI.
+	c.SetMenuPresentation(ui.PopoverMenus)
 	a.applyTheme(c)
 	t := c.Theme()
 	a.registerShortcuts(c)

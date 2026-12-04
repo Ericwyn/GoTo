@@ -3,6 +3,8 @@ package desktop
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -245,9 +247,6 @@ func TestBatchEntryPointsOpenPanel(t *testing.T) {
 	}
 	tt.Frame()
 	// The menu is drawn in the window, so its item is clicked by its text.
-	if got := tt.Menu(); got != nil {
-		t.Fatalf("the system showed a native menu: %v", got)
-	}
 	if err := tt.Click(bm.MenuItem); err != nil {
 		t.Fatalf("choose batch send: %v; texts=%v", err, tt.Texts())
 	}
@@ -293,7 +292,15 @@ func TestBatchPanelShowsResultsAndDetail(t *testing.T) {
 
 func TestSendButtonIsSmaller(t *testing.T) {
 	a, ps := openTestProject(t, "SendSize")
-	openRequestTabs(t, ps, "Users")
+	tab := openRequestTabs(t, ps, "Users")[0]
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+	tab.URL = server.URL
+	window := &queuedWindow{fakeWindow: &fakeWindow{}, updates: make(chan func(), 16)}
+	a.win = window
 	tt := ui.NewTester(a.View, 1200, 820)
 	tt.Frame()
 	r, ok := tt.Find(a.msg().Send)
@@ -308,6 +315,8 @@ func TestSendButtonIsSmaller(t *testing.T) {
 		t.Fatalf("split button = %+v ok=%v, want 98x36", split, ok)
 	}
 	// The main part still sends.
-	tt.Click(a.msg().Send)
-	tt.Frame()
+	if err := tt.Click(a.msg().Send); err != nil {
+		t.Fatal(err)
+	}
+	waitForSendDone(t, window, tab)
 }

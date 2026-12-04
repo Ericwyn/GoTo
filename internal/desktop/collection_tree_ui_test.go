@@ -122,9 +122,6 @@ func TestOpenedTabsMenuSwitchThroughView(t *testing.T) {
 		t.Fatalf("open tabs menu: %v", err)
 	}
 	tt.Frame()
-	if items := tt.Menu(); len(items) != 0 {
-		t.Fatalf("the Open Tabs menu asked the system for a native menu: %v", items)
-	}
 	if !tt.HasText("Close All") {
 		t.Fatalf("the drawn Open Tabs menu should list items; texts=%v", tt.Texts())
 	}

@@ -348,7 +348,10 @@ func TestDocCanvasSlashDoesNotOpenInCodeOrPath(t *testing.T) {
 	openDocForTest(t, ps, "docs/path.md", src)
 	tt := ui.NewTester(a.View, 1200, 820)
 	tt.Frame()
-	if err := tt.Click(canvasBlockLabel(t, src, 0)); err != nil {
+	// The block wrapper includes the code header and padding. In v0.11 the
+	// headless tester only clicks a label whose centre reaches the actual
+	// editor, so target the code editor itself.
+	if err := tt.Click("doc-canvas-editor"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

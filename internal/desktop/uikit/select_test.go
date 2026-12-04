@@ -48,9 +48,6 @@ func TestThemedSelectOpensInWindowPopup(t *testing.T) {
 	if !tt.HasText("Beta") || !tt.HasText("Gamma") {
 		t.Fatalf("the popup did not draw its options in the window; texts=%v", tt.Texts())
 	}
-	if menu := tt.Menu(); len(menu) != 0 {
-		t.Fatalf("the themed select opened a platform menu: %v", menu)
-	}
 	tt.Advance(time.Second)
 	r, ok := tt.Find("Beta")
 	if !ok {

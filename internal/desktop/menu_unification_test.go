@@ -85,6 +85,32 @@ func TestNoNativeMenuButtonsRemain(t *testing.T) {
 	}
 }
 
+// TestWindowsKeepMenusDrawn locks the MyGo v0.11 presentation policy: the
+// application windows draw popup menus with the app theme rather than falling
+// back to platform menus for MyGo's built-in widgets.
+func TestWindowsKeepMenusDrawn(t *testing.T) {
+	m, _ := newTestManager(t)
+	if err := m.openProject(writeProject(t, "Drawn Menus")); err != nil {
+		t.Fatal(err)
+	}
+	a := m.workspaces[0]
+	var projectMenu, welcomeMenu ui.MenuPresentation = ui.SystemMenus, ui.SystemMenus
+	project := ui.NewTester(func(c *ui.Context) {
+		a.View(c)
+		projectMenu = c.MenuPresentation()
+	}, 1000, 760)
+	project.Frame()
+	m.showWelcome("")
+	welcome := ui.NewTester(func(c *ui.Context) {
+		m.welcome.view(c)
+		welcomeMenu = c.MenuPresentation()
+	}, 560, 420)
+	welcome.Frame()
+	if projectMenu != ui.PopoverMenus || welcomeMenu != ui.PopoverMenus {
+		t.Fatalf("menu presentation project=%v welcome=%v, want PopoverMenus", projectMenu, welcomeMenu)
+	}
+}
+
 // TestSelectBaseStaysInsideTheComponent checks that the raw SelectBase is only
 // used by uikit.Select, so every themed select keeps the shared look and the
 // Changed notification.
@@ -112,9 +138,6 @@ func TestOpenTabsMenuIsDrawnInWindow(t *testing.T) {
 		t.Fatalf("click open-tabs menu: %v", err)
 	}
 	tt.Frame()
-	if got := tt.Menu(); got != nil {
-		t.Fatalf("the system showed a native menu: %v", got)
-	}
 	if !tt.HasText(a.msg().CloseAll) {
 		t.Fatalf("drawn open-tabs menu missing Close All; texts=%v", tt.Texts())
 	}

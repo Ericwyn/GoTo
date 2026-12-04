@@ -70,6 +70,7 @@ func (w *welcomeState) wire() {
 func (w *welcomeState) view(c *ui.Context) {
 	mgr := w.mgr
 	c.SetZoom(mgr.cfg.interfaceScale())
+	c.SetMenuPresentation(ui.PopoverMenus)
 	applyAppearance(c, mgr.cfg)
 	t := c.Theme()
 	m := w.msg()

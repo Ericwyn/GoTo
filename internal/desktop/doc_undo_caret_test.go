@@ -201,7 +201,7 @@ func TestM04HistoryCrossBlockAndBranch(t *testing.T) {
 		t.Fatal("new branch undo failed")
 	}
 	// Navigate elsewhere without an edit: undo must follow the transaction target.
-	if err := tt.Click(canvasBlockLabel(t, first, 1)); err != nil {
+	if err := tt.Click("doc-canvas-editor"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

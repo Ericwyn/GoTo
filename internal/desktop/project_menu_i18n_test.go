@@ -58,10 +58,6 @@ func TestProjectMenuIsChineseForEveryAppendedGroup(t *testing.T) {
 		t.Fatalf("open project menu: %v", err)
 	}
 	tt.Frame()
-	if got := tt.Menu(); got != nil {
-		t.Fatalf("the system showed a native menu: %v", got)
-	}
-
 	for _, want := range projectMenuChineseLabels() {
 		if !tt.HasText(want) {
 			t.Errorf("Chinese project menu missing %q; texts=%v", want, tt.Texts())

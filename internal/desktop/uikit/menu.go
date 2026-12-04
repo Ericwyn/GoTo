@@ -19,10 +19,9 @@ import "github.com/egoist/mygo/ui"
 // submenus, Escape closes the top level, and a press outside closes it.
 //
 // Motion boundary: this menu surface belongs to MyGo's drawn-menu runtime, not
-// to a panel this package builds. v0.7.4 exposes no open state or surface hook
-// for PopoverMenuButton (the trigger's expanded state is written after the view
-// is built and has no getter), so there is no safe way to scale, fade or turn
-// the menu without reimplementing its items, submenus, type-ahead and focus
+// to a panel this package builds. This wrapper does not own PopoverMenuButton's
+// open state or expose a surface hook, so there is no safe way to scale, fade or
+// turn the menu without reimplementing its items, submenus, type-ahead and focus
 // handling. The trigger keeps its existing hover/press feedback; the
 // controllable uikit.Select popup keeps its own spring. Replacing the drawn
 // menu would require a new MyGo API, which this task must not add.

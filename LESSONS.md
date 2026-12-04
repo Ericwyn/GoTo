@@ -446,3 +446,15 @@ Seen 只统计有证据的独立发生事件；补文档、同一事件的重复
 - 修复 commit：本条所在的 Go release tooling 迁移提交。
 - Done right: 版本更新、六平台命名、完整性校验、TAR/ZIP 和发布上传统一由 `cmd/goto-release` 实现；删除 Node 脚本与 `setup-node`，用 `go test` 覆盖 SemVer、配置原子更新、归档和防漂移规则。
 - Seen 1× (2026-12-03).
+
+**升级 MyGo 后先核对 `ui.Tester.Menu()` 的新语义，不能再用非空判断“系统原生菜单”。**
+- 2026-12-03 MyGo v0.11.1 的 `Tester.Menu()` 同时返回系统菜单和在窗口内绘制的菜单；升级初期多个旧测试把正常的主题内菜单误报成原生菜单，真实产品行为没有问题。
+- 修复 commit：本条所在的 MyGo v0.11.1 升级提交。
+- Done right: 用 `Context.MenuPresentation()` 断言应用窗口明确设为 `ui.PopoverMenus`，菜单交互测试以 `HasText` 与实际点击为准；独立自定义视图也显式设置呈现策略。
+- Seen 1× (2026-12-03).
+
+**在 UI 测试中点击块级标签时，必须保证标签中心真的命中其输入处理器。**
+- 2026-12-03 升级 MyGo v0.11.1 后，代码块外层标签的中心落在头部/留白，文档测试仍按旧版宽松命中规则点击，出现“not the input target”；这不是编辑器失效。
+- 修复 commit：本条所在的 MyGo v0.11.1 升级提交。
+- Done right: 代码块点击 `doc-canvas-editor`，活动段落点击对应真实编辑区；先验证标签中心能到达目标处理器，再断言输入与撤销结果。
+- Seen 1× (2026-12-03).

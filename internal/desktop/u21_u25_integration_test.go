@@ -33,9 +33,6 @@ func TestU21U22U23ProjectMenuGenericImportSourceSwitchAndRepeatedCURLChinese(t *
 		t.Fatalf("open project menu: %v", err)
 	}
 	tt.Frame()
-	if got := tt.Menu(); got != nil {
-		t.Fatalf("unexpected native menu: %v", got)
-	}
 	allChineseMenuLabels := append(projectMenuChineseLabels(),
 		"导入 (cURL / Postman / 便携包)…",
 		"从 cURL 导入…",
