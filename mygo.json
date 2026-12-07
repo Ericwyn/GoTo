@@ -2,7 +2,7 @@
   "name": "GoTo",
   "slug": "goto",
   "identifier": "io.github.ericwyn.goto",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "main": "./cmd/goto-desktop",
   "icon": "assets/brand/goto-logo.png",
   "out": "bin/release",
