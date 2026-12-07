@@ -18,13 +18,9 @@ import "github.com/egoist/mygo/ui"
 // the arrows move among the choosable items, Right/Left open and close
 // submenus, Escape closes the top level, and a press outside closes it.
 //
-// Motion boundary: this menu surface belongs to MyGo's drawn-menu runtime, not
-// to a panel this package builds. This wrapper does not own PopoverMenuButton's
-// open state or expose a surface hook, so there is no safe way to scale, fade or
-// turn the menu without reimplementing its items, submenus, type-ahead and focus
-// handling. The trigger keeps its existing hover/press feedback; the
-// controllable uikit.Select popup keeps its own spring. Replacing the drawn
-// menu would require a new MyGo API, which this task must not add.
+// This wrapper owns only the trigger and the GoTo palette. MyGo owns the menu
+// surface, item rows, placement, focus, type-ahead and dismissal, so callers
+// should not attach PopoverMenuButton directly outside this package.
 func MenuButton(c *ui.Context, label string, build func(m *ui.Menu)) ui.Element {
 	return MenuButtonWithPalette(c, PaletteFor(c.Theme()), label, build)
 }
@@ -51,5 +47,51 @@ func MenuButtonWithPalette(c *ui.Context, p Palette, label string, build func(m 
 		ui.Text(c, label).FontSize(UIFontSize(c, 13)).TextColor(textColor).SingleLine().MinWidth(0).Shrink(1)
 		ui.Icon(c, IconChevron).FontSize(11).TextColor(iconColor).Shrink(0)
 	})
-	return e.PopoverMenuButton(build)
+	return withMenuOptions(c, e, build, menuButtonOptions(p, nil))
+}
+
+// WithMenu attaches one of MyGo's in-window menus to an existing control. It is
+// the shared entry point for styled triggers that are not the standard menu
+// button, such as the Send split arrow or an icon-only header action.
+func WithMenu(c *ui.Context, e ui.Element, build func(m *ui.Menu)) ui.Element {
+	return WithMenuWithPalette(c, PaletteFor(c.Theme()), e, build)
+}
+
+// WithMenuWithPalette is WithMenu for a view that already resolved its palette.
+func WithMenuWithPalette(c *ui.Context, p Palette, e ui.Element, build func(m *ui.Menu)) ui.Element {
+	return withMenuOptions(c, e, build, menuButtonOptions(p, nil))
+}
+
+// WithContextMenu attaches one of MyGo's in-window context menus and styles its
+// panel and item rows with the same palette as every other GoTo menu.
+func WithContextMenu(c *ui.Context, e ui.Element, build func(m *ui.Menu)) ui.Element {
+	p := PaletteFor(c.Theme())
+	syncInputTheme(c)
+	options := ui.PopoverMenuOptions{
+		Panel: func(panel ui.Element) { styleMenuPanel(panel, p) },
+		Item:  func(item ui.Element) { styleMenuItem(item) },
+	}
+	return e.PopoverMenu(build, options)
+}
+
+func withMenuOptions(c *ui.Context, e ui.Element, build func(m *ui.Menu), options ui.PopoverMenuButtonOptions) ui.Element {
+	syncInputTheme(c)
+	return e.PopoverMenuButton(build, options)
+}
+
+func menuButtonOptions(p Palette, open *bool) ui.PopoverMenuButtonOptions {
+	return ui.PopoverMenuButtonOptions{
+		Open:  open,
+		Panel: func(panel ui.Element) { styleMenuPanel(panel, p) },
+		Item:  func(item ui.Element) { styleMenuItem(item) },
+	}
+}
+
+func styleMenuPanel(panel ui.Element, p Palette) {
+	panel.Padding(4).Gap(1).Radius(10).Background(p.BG).BorderWidth(1).BorderColor(p.Hairline).
+		Shadow(0, 6, 20, 0, p.CardShade)
+}
+
+func styleMenuItem(item ui.Element) {
+	item.Padding(6, 8).Radius(8)
 }

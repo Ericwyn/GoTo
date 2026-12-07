@@ -289,7 +289,7 @@ func (a *App) requestRow(c *ui.Context, t *ui.Theme, ps *projectState, e *core.R
 	row.Children(func() {
 		a.drawTreeLabel(c, p, e, id)
 	})
-	row.PopoverMenu(func(mm *ui.Menu) { a.requestMenu(mm, e, id) })
+	uikit.WithContextMenu(c, row, func(mm *ui.Menu) { a.requestMenu(mm, e, id) })
 	// Request rows are drag sources; accepting a drop on another request row
 	// moves the dragged request into that row's folder (so releasing over a row
 	// never falls through to the root target).
@@ -362,7 +362,7 @@ func (a *App) folderNode(c *ui.Context, t *ui.Theme, ps *projectState, n *core.C
 			}
 		}
 	})
-	row.PopoverMenu(func(mm *ui.Menu) { a.folderMenu(mm, n, selID) })
+	uikit.WithContextMenu(c, row, func(mm *ui.Menu) { a.folderMenu(mm, n, selID) })
 	if dropped, ok := ui.Drop[draggedRequest](row); ok {
 		a.moveRequestByID(dropped.id, collectionRelOf(n.RelPath))
 	}
@@ -411,5 +411,5 @@ func (a *App) docRow(c *ui.Context, t *ui.Theme, ps *projectState, d *core.DocEn
 			}
 		}
 	})
-	row.PopoverMenu(func(mm *ui.Menu) { a.docMenu(mm, d, id) })
+	uikit.WithContextMenu(c, row, func(mm *ui.Menu) { a.docMenu(mm, d, id) })
 }

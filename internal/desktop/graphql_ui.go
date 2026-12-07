@@ -166,7 +166,7 @@ func (a *App) gqlMethodPicker(c *ui.Context, p uikit.Palette, tab *Tab) {
 			TextColor(uikit.MethodColor(method, p)).SingleLine()
 		ui.Icon(c, uikit.IconChevron).FontSize(11).TextColor(p.Muted)
 	})
-	uikit.ActionCursor(row).PopoverMenuButton(func(mm *ui.Menu) {
+	uikit.WithMenuWithPalette(c, p, uikit.ActionCursor(row), func(mm *ui.Menu) {
 		for _, meth := range []string{"POST", "GET"} {
 			if mm.Item(meth).Checked(meth == method).Chosen() {
 				tab.Method = meth
@@ -198,7 +198,7 @@ func (a *App) gqlDocumentSection(c *ui.Context, t *ui.Theme, tab *Tab, st *gqlTa
 				ui.Text(c, m.OperationLabel).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Muted)
 				ui.Icon(c, uikit.IconChevron).FontSize(10).TextColor(p.Muted)
 			})
-			uikit.ActionCursor(btn).PopoverMenuButton(func(mm *ui.Menu) {
+			uikit.WithMenuWithPalette(c, p, uikit.ActionCursor(btn), func(mm *ui.Menu) {
 				for _, name := range names {
 					if mm.Item(name).Checked(name == st.operationName).Chosen() {
 						a.gqlSetOperation(tab, name)

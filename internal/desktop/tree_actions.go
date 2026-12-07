@@ -326,7 +326,7 @@ func (a *App) requestMenu(mm *ui.Menu, e *core.RequestEntry, sel string) {
 	mm.Separator()
 	a.appendRequestsTransferMenu(mm, entries)
 	mm.Separator()
-	if mm.Item(m.Delete).Chosen() {
+	if mm.Item(m.Delete).Danger().Chosen() {
 		if multiple {
 			a.deleteRequests(entries)
 		} else {
@@ -366,7 +366,7 @@ func (a *App) folderMenu(mm *ui.Menu, n *core.CollectionEntry, sel string) {
 		}
 	})
 	mm.Separator()
-	if mm.Item(m.Delete).Chosen() {
+	if mm.Item(m.Delete).Danger().Chosen() {
 		a.deleteTreeRow(sel)
 	}
 }
@@ -388,7 +388,7 @@ func (a *App) docMenu(mm *ui.Menu, d *core.DocEntry, sel string) {
 		a.duplicateDoc(d)
 	}
 	mm.Separator()
-	if mm.Item(m.Delete).Chosen() {
+	if mm.Item(m.Delete).Danger().Chosen() {
 		a.deleteTreeRow(sel)
 	}
 }

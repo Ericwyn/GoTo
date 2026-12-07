@@ -118,7 +118,7 @@ func TabItemWithActions(c *ui.Context, p Palette, key any, s TabSpec, closeLabel
 		})
 	}
 	if a.OnContextMenu != nil && !s.Disabled {
-		outer.PopoverMenu(a.OnContextMenu)
+		WithContextMenu(c, outer, a.OnContextMenu)
 	}
 
 	outer.Children(func() {

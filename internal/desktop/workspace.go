@@ -104,7 +104,7 @@ func (a *App) buildProjectMenu(c *ui.Context, mm *ui.Menu, ps *projectState) {
 		a.copyToClipboard(c, ps.root)
 	}
 	mm.Separator()
-	if mm.Item(m.CloseProject).Chosen() {
+	if mm.Item(m.CloseProject).Danger().Chosen() {
 		a.closeWindow()
 	}
 }

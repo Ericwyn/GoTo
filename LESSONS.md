@@ -458,3 +458,9 @@ Seen 只统计有证据的独立发生事件；补文档、同一事件的重复
 - 修复 commit：本条所在的 MyGo v0.11.1 升级提交。
 - Done right: 代码块点击 `doc-canvas-editor`，活动段落点击对应真实编辑区；先验证标签中心能到达目标处理器，再断言输入与撤销结果。
 - Seen 1× (2026-12-03).
+
+**将 SelectBase 迁到 PopoverMenuButton 时必须显式保留 Changed，并按内置菜单的起始高亮语义测试。**
+- 本轮菜单迁移初版把 `Select` 改为源码内置菜单后，未在 Chosen 时标记 trigger changed，且旧测试假设指针打开后第一次 Down 会从当前项跳到下一项；实际内置菜单指针打开时无高亮，Down 先选第一项。
+- 修复 commit：本条所在的菜单内置控件迁移提交。
+- Done right: 选择变化时更新指针并调用 `trigger.SetChanged()`；测试覆盖 Changed、Radio/Icon、键盘、Escape、点击外部和窗口边缘翻转，`MenuIconSVG` 只栅格化一次并缓存。
+- Seen 1× (2026-12-07).

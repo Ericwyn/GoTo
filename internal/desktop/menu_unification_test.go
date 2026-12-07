@@ -62,6 +62,39 @@ func selectorCalls(t *testing.T, dir string, pkg, name string) []string {
 	return found
 }
 
+// methodCalls returns method calls in non-test Go files in dir.
+func methodCalls(t *testing.T, dir, name string) []string {
+	t.Helper()
+	fset := token.NewFileSet()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read %s: %v", dir, err)
+	}
+	var found []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == name {
+				pos := fset.Position(call.Pos())
+				found = append(found, fmt.Sprintf("%s:%d", pos.Filename, pos.Line))
+			}
+			return true
+		})
+	}
+	return found
+}
+
 // TestNoNativeMenuButtonsRemain is the static half of the U19 contract: every
 // in-app drop-down must draw its menu inside the window. A ui.MenuButton asks
 // the operating system for the menu surface and is therefore forbidden in the
@@ -111,16 +144,29 @@ func TestWindowsKeepMenusDrawn(t *testing.T) {
 	}
 }
 
-// TestSelectBaseStaysInsideTheComponent checks that the raw SelectBase is only
-// used by uikit.Select, so every themed select keeps the shared look and the
-// Changed notification.
-func TestSelectBaseStaysInsideTheComponent(t *testing.T) {
-	got := selectorCalls(t, "uikit", "ui", "SelectBase")
-	if len(got) != 1 || filepath.Base(strings.Split(got[0], ":")[0]) != "select.go" {
-		t.Fatalf("ui.SelectBase must only be used by uikit/select.go, got %v", got)
+// TestSelectUsesBuiltInMenu checks the themed select no longer reimplements a
+// popup on SelectBase: MyGo's menu owns keyboard, focus, placement and rows.
+func TestSelectUsesBuiltInMenu(t *testing.T) {
+	for _, dir := range []string{".", "uikit"} {
+		if got := selectorCalls(t, dir, "ui", "SelectBase"); len(got) > 0 {
+			t.Fatalf("ui.SelectBase remains in %s:\n%s", dir, strings.Join(got, "\n"))
+		}
 	}
-	if got := selectorCalls(t, ".", "ui", "SelectBase"); len(got) > 0 {
-		t.Fatalf("ui.SelectBase used outside the component:\n%s", strings.Join(got, "\n"))
+}
+
+// TestMenuPrimitivesStayCentralized keeps the palette, panel and row styles in
+// the shared uikit helpers. Direct calls are allowed only in uikit/menu.go.
+func TestMenuPrimitivesStayCentralized(t *testing.T) {
+	for _, name := range []string{"PopoverMenu", "PopoverMenuButton"} {
+		if got := methodCalls(t, ".", name); len(got) > 0 {
+			t.Fatalf("direct .%s remains outside uikit:\n%s", name, strings.Join(got, "\n"))
+		}
+		got := methodCalls(t, "uikit", name)
+		for _, call := range got {
+			if filepath.Base(strings.Split(call, ":")[0]) != "menu.go" {
+				t.Fatalf("direct .%s must stay in uikit/menu.go, got %s", name, call)
+			}
+		}
 	}
 }
 

@@ -112,13 +112,13 @@ func (a *App) tabContextMenu(m *ui.Menu, ps *projectState, tab *Tab) {
 	if m.Item(msgs.CloseTabMenu).Chosen() {
 		a.startClose(ps, []*Tab{tab})
 	}
-	if m.Item(msgs.CloseOthers).Disabled(len(ps.tabs) <= 1).Chosen() {
+	if m.Item(msgs.CloseOthers).Disabled(len(ps.tabs) <= 1).Danger().Chosen() {
 		a.closeOthers()
 	}
-	if m.Item(msgs.CloseRight).Disabled(i < 0 || i >= len(ps.tabs)-1).Chosen() {
+	if m.Item(msgs.CloseRight).Disabled(i < 0 || i >= len(ps.tabs)-1).Danger().Chosen() {
 		a.closeRight(ps, tab)
 	}
-	if m.Item(msgs.CloseAll).Chosen() {
+	if m.Item(msgs.CloseAll).Danger().Chosen() {
 		a.closeAll()
 	}
 }
@@ -188,10 +188,10 @@ func (a *App) openedMenu(c *ui.Context, t *ui.Theme, ps *projectState) {
 		if m.Item(msgs.CloseCurrent).Chosen() {
 			a.closeCurrent()
 		}
-		if m.Item(msgs.CloseOthers).Chosen() {
+		if m.Item(msgs.CloseOthers).Danger().Chosen() {
 			a.closeOthers()
 		}
-		if m.Item(msgs.CloseAll).Chosen() {
+		if m.Item(msgs.CloseAll).Danger().Chosen() {
 			a.closeAll()
 		}
 	})

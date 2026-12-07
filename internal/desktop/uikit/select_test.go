@@ -79,9 +79,9 @@ func TestThemedSelectKeyboard(t *testing.T) {
 	if err := tt.Click("select-trigger"); err != nil {
 		t.Fatalf("click trigger: %v", err)
 	}
-	tt.Key(0, ui.KeyDown) // Alpha -> Beta
+	tt.Key(0, ui.KeyDown) // Pointer opening starts unhighlighted; Down chooses Alpha.
 	tt.Key(0, ui.KeyEnter)
-	if h.choice != "Beta" || tt.HasText("Gamma") {
+	if h.choice != "Alpha" || tt.HasText("Gamma") {
 		t.Fatalf("Enter chose %q and left the popup open: %v", h.choice, tt.HasText("Gamma"))
 	}
 
@@ -89,10 +89,11 @@ func TestThemedSelectKeyboard(t *testing.T) {
 	if err := tt.Click("select-trigger"); err != nil {
 		t.Fatalf("reopen trigger: %v", err)
 	}
-	tt.Key(0, ui.KeyDown) // Beta -> Gamma
+	tt.Key(0, ui.KeyDown) // Alpha
+	tt.Key(0, ui.KeyDown) // Beta
 	tt.Key(0, ui.KeySpace)
-	if h.choice != "Gamma" {
-		t.Fatalf("Space chose %q, want Gamma", h.choice)
+	if h.choice != "Beta" {
+		t.Fatalf("Space chose %q, want Beta", h.choice)
 	}
 
 	// Home and End move the highlight to the first and last option.
@@ -160,7 +161,7 @@ func TestThemedSelectRendersIcons(t *testing.T) {
 		if !ok {
 			t.Fatalf("option %q not found", option)
 		}
-		got := darkPixels(img, r.X-24, r.Y+2, r.X-8, r.Y+r.H-2)
+		got := darkPixels(img, r.X+24, r.Y+6, r.X+56, r.Y+r.H-6)
 		if got == 0 {
 			t.Fatalf("option %q drew no icon; text box=%+v", option, r)
 		}

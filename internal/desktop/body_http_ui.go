@@ -89,7 +89,7 @@ func (a *App) b03MethodPicker(c *ui.Context, p uikit.Palette, tab *Tab) {
 			TextColor(uikit.MethodColor(tab.Method, p)).SingleLine().Grow(1).MinWidth(0)
 		ui.Icon(c, uikit.IconChevron).Size(12, 12).TextColor(p.Muted).Shrink(0).Label("request method chevron")
 	})
-	uikit.ActionCursor(row).PopoverMenuButton(func(mm *ui.Menu) {
+	uikit.WithMenuWithPalette(c, p, uikit.ActionCursor(row), func(mm *ui.Menu) {
 		for _, meth := range methods {
 			if mm.Item(meth).Checked(meth == tab.Method).Chosen() {
 				tab.Method = meth

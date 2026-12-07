@@ -140,7 +140,7 @@ func (w *welcomeState) view(c *ui.Context) {
 					icon = uikit.IconPin
 				}
 				item := uikit.ActionCursor(ui.SidebarItem(c, "project:"+rp.Path, icon, mgr.recentLabelWithPin(rp)))
-				item.PopoverMenu(func(mm *ui.Menu) {
+				uikit.WithContextMenu(c, item, func(mm *ui.Menu) {
 					if mm.Item(m.OpenRow).Chosen() {
 						w.openRecent(rp.Path)
 					}

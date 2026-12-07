@@ -30,7 +30,7 @@ func (a *App) requestSaveControl(c *ui.Context, p uikit.Palette, tab *Tab) {
 		menu := headerActionBase(c, p).Height(uikit.SendButtonHeight).Width(28).Padding(0).Center().Radius(0, 8, 8, 0).
 			BorderWidth(1, 1, 1, 0).Label(m.SaveOptions).Tooltip(m.SaveOptions)
 		menu.Children(func() { ui.Icon(c, uikit.IconChevron).FontSize(11).TextColor(p.Muted) })
-		menu.PopoverMenuButton(func(mm *ui.Menu) {
+		uikit.WithMenuWithPalette(c, p, menu, func(mm *ui.Menu) {
 			if mm.Item(m.SaveAs).Chosen() {
 				a.openRequestSaveAs(tab)
 			}

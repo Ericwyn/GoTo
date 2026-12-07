@@ -123,7 +123,7 @@ func SendSplitButton(c *ui.Context, p Palette, sending bool, label, menuLabel, t
 		ch.Children(func() {
 			ui.Icon(c, IconChevron).FontSize(12).TextColor(p.OnAccent)
 		})
-		ch.PopoverMenuButton(build)
+		WithMenuWithPalette(c, p, ch, build)
 	})
 	return main, clicked
 }

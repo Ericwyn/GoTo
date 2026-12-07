@@ -36,9 +36,9 @@ func parseHeaderIcon(body string) *ui.SVG {
 // newMenuButton is the header's one new-entry drop-down. It keeps the trigger
 // geometry and states of uikit.MenuButtonWithPalette — 30 high, 10 horizontal
 // padding, radius 8, hairline ring, sidebar face, hover/press wash, pointer
-// cursor, and the drawn in-window popover with its spring — but shows the
-// new-request icon instead of a text label. The accessible name stays on the
-// trigger, so the icon-only button is still announced as "New Request".
+// cursor, and MyGo's themed in-window menu — but shows the new-request icon
+// instead of a text label. The accessible name stays on the trigger, so the
+// icon-only button is still announced as "New Request".
 func newMenuButton(c *ui.Context, p uikit.Palette, label, tooltip string, build func(*ui.Menu)) ui.Element {
 	e := headerActionBase(c, p)
 	textColor, iconColor := p.Text, p.Muted
@@ -53,7 +53,7 @@ func newMenuButton(c *ui.Context, p uikit.Palette, label, tooltip string, build 
 	if tooltip != "" {
 		e.Tooltip(tooltip)
 	}
-	return e.PopoverMenuButton(build)
+	return uikit.WithMenuWithPalette(c, p, e, build)
 }
 
 // headerActionBase keeps plain header actions on the same 30-DIP geometry
