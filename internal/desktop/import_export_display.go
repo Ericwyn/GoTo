@@ -238,6 +238,8 @@ func (a *App) displayVariableScope(scope string) string {
 		return im.ScopeRequestAuth
 	case "header":
 		return im.ScopeHeader
+	case "query":
+		return "查询参数"
 	case "bundle":
 		return im.ScopeBundle
 	default:
@@ -259,6 +261,8 @@ func (a *App) displayVariableSource(source string) string {
 		return im.SourceCurlAuth
 	case "curl-header":
 		return im.SourceCurlHeader
+	case "curl-query":
+		return "cURL 查询参数"
 	case "portable":
 		return im.SourcePortable
 	default:
@@ -348,16 +352,22 @@ var interopLossZH = map[string][]lossTranslation{
 		{re: regexp.MustCompile(`environment "([^"]*)": (.*)$`), text: "无法将 Secret 槽位名称写入环境 %q：%s"},
 	},
 	"curl-host-file-to-local-slot": {
-		{re: regexp.MustCompile(`host file reference "([^"]*)" converted to logical slot (\S+)`), text: "主机文件引用 %q 已转换为逻辑槽位 %s（发送前请绑定本地文件）"},
+		{re: regexp.MustCompile(`converted to logical slot (\S+)`), text: "文件引用已转换为本地槽位 %s，发送前请绑定本地文件"},
 	},
 	"curl-extra-url-ignored": {
-		{re: regexp.MustCompile(`additional positional URL "([^"]*)"`), text: "额外的位置参数 URL %q 已忽略；单请求导入只使用第一个 URL"},
+		{text: "发现多个 URL，只导入了第一个地址"},
 	},
 	"curl-header-file-unsupported": {
-		{re: regexp.MustCompile(`from file \((.*?)\) is blocked`), text: "从文件读取请求头（%s）因主机安全限制被阻止"},
+		{text: "为保护本地文件，导入时不会从文件读取请求头"},
+	},
+	"curl-cookie-file-unsupported": {
+		{text: "导入时不会读取本地 Cookie 文件"},
 	},
 	"curl-header-malformed": {
-		{re: regexp.MustCompile(`malformed header "([^"]*)"`), text: "已忽略格式错误的请求头 %q"},
+		{text: "已忽略格式错误的请求头"},
+	},
+	"curl-no-timeout": {
+		{text: "--max-time 0 无法禁用 GoTo 的默认超时"},
 	},
 	"curl-cookie-scrubbed": {
 		{text: "Cookie 值已脱敏为 Secret 引用；原始 Cookie 不会写入共享项目文件"},
@@ -366,12 +376,20 @@ var interopLossZH = map[string][]lossTranslation{
 		{text: "--compressed 已确认；GoTo 传输层会自动协商压缩"},
 	},
 	"curl-flag-unsupported": {
-		{re: regexp.MustCompile(`(?:curl option|unsupported curl option) (\S+)`), text: "curl 选项 %s 未导入（传输/TLS/输出等选项属于运行时设置）"},
+		{when: "--noproxy", text: "--noproxy 未导入，发送请求时仍使用 GoTo 的代理设置"},
+		{re: regexp.MustCompile(`(?:curl option|unsupported curl option) (\S+)`), text: "curl 选项 %s 未导入，请检查运行时设置"},
+	},
+	"curl-export-runtime-auth": {
+		{text: "导出时不会获取 OAuth 令牌，请在运行前补充 Authorization 请求头"},
+	},
+	"curl-export-unresolved-value": {
+		{text: "缺少 Secret，运行前请替换占位符"},
 	},
 	"curl-export-apikey-query": {
 		{re: regexp.MustCompile(`API key "([^"]*)" in query is redacted as (\S+)`), text: "查询参数中的 API Key %q 已脱敏为 %s"},
 	},
 	"curl-export-local-slot": {
+		{re: regexp.MustCompile(`replace (<local:[^>]+>)`), text: "运行前请将 %s 替换为实际文件路径"},
 		{when: "multipart file field", re: regexp.MustCompile(`multipart file field "([^"]*)" references local slot (local:[^;]+);`), text: "multipart 文件字段 %q 引用本地槽位 %s；主机路径未导出"},
 		{re: regexp.MustCompile(`binary body references local slot (local:[^;]+);`), text: "二进制请求体引用本地槽位 %s；主机路径未导出"},
 	},
@@ -381,7 +399,7 @@ var interopLossZH = map[string][]lossTranslation{
 		{text: "shell 命令替换（$(...) 或反引号）已被阻止；GoTo 绝不调用 shell"},
 	},
 	"curl-url-default-scheme": {
-		{re: regexp.MustCompile(`URL "([^"]*)" had no scheme`), text: "URL %q 缺少协议，已默认使用 http://"},
+		{text: "URL 未指定协议，默认使用 http://"},
 	},
 
 	// Postman import/export
@@ -508,6 +526,28 @@ func (a *App) displayImportError(errText string) string {
 	en := &interopEN
 	// Exact desktop messages store the English literal; map them to Chinese.
 	switch errText {
+	case "empty curl command":
+		return im.ErrorCURLRequired
+	case "curl command does not contain a target URL":
+		return "没有找到目标 URL，请检查地址及前面各选项的参数。"
+	case "unterminated quote in curl command", "unterminated quoted curl form value":
+		return "cURL 命令中的引号未闭合。"
+	case "invalid curl request method":
+		return "cURL 请求方法无效。"
+	case "invalid curl URL credentials":
+		return "URL 中的凭据格式无效。"
+	case "empty curl bearer token":
+		return "Bearer 令牌不能为空。"
+	case "invalid curl --max-time; expected seconds":
+		return "--max-time 必须是以秒为单位的非负数。"
+	case "import one curl transfer at a time (remove --next)":
+		return "请按 --next 分开，每次只导入一条 cURL 请求。"
+	case "cannot import mixed curl data, files or multipart bodies as one request":
+		return "无法将这些数据、文件或 multipart 选项合并为单个请求体，请检查命令。"
+	case "curl cannot import URL-encoded file contents; provide the value inline":
+		return "无法自动读取文件并做 URL 编码，请直接提供参数值。"
+	case "invalid curl form field; expected name=value":
+		return "cURL 表单字段应使用 name=value 格式。"
 	case en.ErrorCURLRequired:
 		return im.ErrorCURLRequired
 	case en.ErrorImportFileRequired:
@@ -520,6 +560,12 @@ func (a *App) displayImportError(errText string) string {
 		return im.ErrorImportPlanApplied
 	case en.ErrorOpenAPIRouted:
 		return im.ErrorOpenAPIRouted
+	}
+	if flag, ok := strings.CutPrefix(errText, "missing argument for curl option "); ok {
+		return fmt.Sprintf("cURL 选项 %s 缺少参数。", flag)
+	}
+	if strings.HasPrefix(errText, "expected curl command,") {
+		return "请粘贴以 curl 或 curl.exe 开头的命令。"
 	}
 	if strings.HasPrefix(errText, "请先保存或放弃编辑") {
 		return errText // already localized by ImportBufferBusy
@@ -674,6 +720,16 @@ func (a *App) displayExportError(errText string) string {
 	switch errText {
 	case en.ErrorSelectRequestForCURL:
 		return im.ErrorSelectRequestForCURL
+	case "invalid HTTP header for curl export":
+		return "无法导出 cURL：请检查请求头名称和换行符。"
+	case "invalid curl form field name":
+		return "无法导出 cURL：请检查表单字段名是否为空或含有等号、换行符。"
+	case "invalid curl multipart filename":
+		return "无法导出 cURL：multipart 文件名不能包含换行符。"
+	case "invalid or unsupported curl form part content type":
+		return "无法导出 cURL：表单字段的媒体类型无效或不受支持。"
+	case "curl arguments cannot contain NUL bytes":
+		return "cURL 命令行参数不能包含 NUL 字节，请改用文件发送二进制内容。"
 	case en.ErrorSelectRequestForBundle:
 		return im.ErrorSelectRequestForBundle
 	case en.ErrorExportPathRequired:

@@ -464,3 +464,21 @@ Seen 只统计有证据的独立发生事件；补文档、同一事件的重复
 - 修复 commit：本条所在的菜单内置控件迁移提交。
 - Done right: 选择变化时更新指针并调用 `trigger.SetChanged()`；测试覆盖 Changed、Radio/Icon、键盘、Escape、点击外部和窗口边缘翻转，`MenuIconSVG` 只栅格化一次并缓存。
 - Seen 1× (2026-12-07).
+
+**解析 cURL 必须先消耗选项所需的值，再决定是否将选项映射为请求。**
+- `50ff3c05` 的未知参数分支依赖是否已找到 URL；2026-12-17 用户反馈 URL 前的 `--noproxy '*'` 使地址变成 `http://*`。用保留测试地址复现：真正地址被记为额外 URL。全局展开短参数也会改写 `--data-raw '-dfoo'` 之类的字面值。
+- 修复 commit：本条所在的 cURL 兼容性修复提交；单次扫描选项与取值，区分独立 URL、组合短选项、内联值和 `--`，仅报告未应用的代理等选项，不修改设备设置。
+- Done right: 先跑 `TestCURLNoProxyBeforeURL` 确认旧版失败，再用 `TestCURLArgumentBoundaries` 覆盖值为 URL、通配符、空串或以连字符开头的选项，以及缺参、多请求、正文和超时。`TestCURLDraftNoProxyExportReimportAndSend` 在本地服务核对两次发送，不能只看预览文本。
+- Seen 1× (2026-12-17).
+
+**导出 cURL 要核对实际请求，不要把 shell 引号当成 curl 选项内部的转义。**
+- `50ff3c05` 的导出另行拼装数据，查询 API Key 仅写入提示，Cookie API Key 作为普通头，JSON 在序列化后插值，文本 multipart 也一律用 `-F`，可能被解释为文件。`29d4b1ee` 的文件导出还复用打开文件选择器，未隔离其他格式的路径和覆盖状态。
+- 修复 commit：本条所在的 cURL 兼容性修复提交；复用 `BuildTrackedPlan`，文本字段使用 `--form-string` 或带 MIME 类型的独立引用，文件保留明确占位符；用系统保存对话框保存当前预览，私有原子写入。
+- Done right: 检查导出命令和诊断中是否泄漏凭据，覆盖重复字段、特殊字符、三种 API Key 位置与边界刷新。本轮用合成数据在回环服务对比原始 curl、导出 curl 和 GoTo 的方法、路径、查询、关键头与正文，不执行用户输入的命令。新增文件曾残留未用 import，最小编译即检出；脱敏断言须使用唯一标记，不能用 `first` 这种也出现在普通提示里的词。
+- Seen 1× (2026-12-17).
+
+**Git 远端测试夹具的裸仓库 HEAD 也要与测试工作分支同名。**
+- 2026-12-17 在 `2a674c5` 基线运行全量测试，`internal/gitservice` 的 `makeOrigin` 直接 `git init --bare`，未像 `initRepo` 那样指定 `main`。本机默认 `master`，克隆后 3 个拉取/推送用例稳定报 `src refspec main does not match any`；引入提交待定位。
+- 修复 commit：未修改无关 Git 模块；本次仅为测试进程指定 `init.defaultBranch=main`，未更改用户或仓库配置。
+- Done right: 先复跑失败用例并检查新临时仓库的 HEAD，再用 `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=init.defaultBranch GIT_CONFIG_VALUE_0=main go test -count=1 ./internal/gitservice` 对照。后续修复夹具应显式设置裸库初始分支，不能把默认环境失败掩盖为正常通过。
+- Seen 1× (2026-12-17).

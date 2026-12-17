@@ -445,3 +445,24 @@ func TestSnippetJSONSecretKeepsVisiblePlaceholder(t *testing.T) {
 		t.Fatal("json secret env note missing")
 	}
 }
+
+func TestCURLSnippetProtectsLiteralFormData(t *testing.T) {
+	snap := &snapshot{
+		Method: "POST", URL: []segment{{kind: segLiteral, text: "https://example.com/[items]"}},
+		Body: bodySnapshot{Kind: bodyMultipart, HasBody: true, Parts: []multipartPartSnap{
+			{Name: "note", Text: []segment{{kind: segLiteral, text: "@not-a-file;type=something"}}},
+		}},
+	}
+	cmd := renderCURL(snap, &Result{})
+	if !strings.Contains(cmd, "--globoff") || !strings.Contains(cmd, "--form-string") {
+		t.Fatalf("unsafe curl form: %s", cmd)
+	}
+	parsed, err := core.ParseCURLCommand(cmd, core.ImportOptions{})
+	if err != nil || parsed.Blocked || len(parsed.LocalFileSlots) > 0 {
+		t.Fatalf("reimport: %+v / %v", parsed, err)
+	}
+	body, err := core.InspectBody(parsed.Request.HTTP.Body)
+	if err != nil || len(body.MultipartParts) != 1 || body.MultipartParts[0].Value != "@not-a-file;type=something" {
+		t.Fatalf("changed text: %+v / %v", body, err)
+	}
+}

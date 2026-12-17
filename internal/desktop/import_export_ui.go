@@ -2,8 +2,8 @@ package desktop
 
 import (
 	"fmt"
-	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/Ericwyn/goto/internal/core"
@@ -295,10 +295,6 @@ func exportScopeNote(im *interopMessages, kind int) string {
 	}
 }
 
-func isCURLExport(kind int) bool {
-	return kind == ExportKindCURL
-}
-
 // exportFormatRow is the export dialog's left navigation item. It is a quiet
 // list row with a selected wash instead of another segmented control, keeping
 // the focus on the code/manifest preview on the right.
@@ -388,17 +384,36 @@ func (a *App) exportToFileFromDialog(st *InteropState) {
 	if st == nil {
 		return
 	}
-	if isCURLExport(st.ExportKind) && strings.TrimSpace(st.ExportOutputPath) == "" {
-		a.pickLocalFileDialog(func(chosen string) {
-			if strings.TrimSpace(chosen) == "" {
-				return
-			}
-			st.ExportOutputPath = chosen
-			a.ExecuteExportToFile()
-		})
+	if st.ExportKind != ExportKindCURL {
+		a.ExecuteExportToFile()
 		return
 	}
-	a.ExecuteExportToFile()
+	preview := st.ExportCURL
+	if preview == nil {
+		return
+	}
+	win := a.win
+	nw, ok := win.(nativeWindower)
+	if !ok || nw.nativeWindow() == nil {
+		st.ExportErr = a.msg().WindowNotReady
+		return
+	}
+	// Save (not Open) allows a new filename and prompts before replacement.
+	opts := mygo.SaveDialogOptions{Parent: nw.nativeWindow(), Title: a.interopMsg().SaveToFileButton,
+		DefaultPath: "request.curl", ButtonLabel: a.msg().Save}
+	go func() {
+		path, err := mygo.Dialog.Save(opts)
+		win.Update(func() {
+			if a.closed || win.IsDestroyed() || !st.ExportOpen || st.ExportCURL != preview {
+				return
+			}
+			if err != nil {
+				st.ExportErr = err.Error()
+			} else if path != "" {
+				a.saveCURLPreview(st, path)
+			}
+		})
+	}()
 }
 
 func codeLanguageChip(c *ui.Context, p uikit.Palette, label string) ui.Element {

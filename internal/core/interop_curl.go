@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -36,19 +38,22 @@ type CURLExportResult struct {
 }
 
 func looksLikeCURLInput(raw string) bool {
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(strings.TrimPrefix(raw, "\ufeff"), "\n") {
 		t := strings.TrimSpace(line)
 		if t == "" || strings.HasPrefix(t, "#") {
 			continue
 		}
-		lower := strings.ToLower(t)
-		return lower == "curl" ||
-			strings.HasPrefix(lower, "curl ") ||
-			strings.HasPrefix(lower, "curl\t") ||
-			strings.HasPrefix(lower, "curl\\") ||
-			strings.HasPrefix(lower, "curl.exe ")
+		return startsCURLCommand(t)
 	}
 	return false
+}
+
+func startsCURLCommand(line string) bool {
+	if idx := strings.IndexAny(line, " \t\r\n\\"); idx >= 0 {
+		line = line[:idx]
+	}
+	cmd := filepath.Base(strings.Trim(line, `"'`))
+	return strings.EqualFold(cmd, "curl") || strings.EqualFold(cmd, "curl.exe")
 }
 
 // StageCURLImport parses a curl command string in pure Go and stages the
@@ -224,33 +229,33 @@ func ParseCURLCommand(raw string, opts ImportOptions) (*CURLParsed, error) {
 	}
 
 	var (
-		explicitMethod string
-		forceGet       bool
-		forceHead      bool
-		targetURL      string
-		headers        []KV
-		queryParams    []KV
-		dataParts      []string
-		urlEncodeParts []string
-		formParts      []MultipartPart
-		jsonPayload    string
-		hasJSONFlag    bool
-		binarySlot     string
-		authRef        *AuthRef
+		explicitMethod, timeout     string
+		forceGet, forceHead         bool
+		headers, defaults, urlQuery []KV
+		disabled, cookies           []string
+		suppressAccept              bool
+		hasData, hasJSON, upload    bool
+		data                        strings.Builder
+		formParts                   []MultipartPart
+		fileSlot                    string
 	)
 
-	secretSet := make(map[string]bool)
-	slotSet := make(map[string]bool)
+	secretSet := make(map[string]string)
+	slotSet := make(map[string]string)
 	addSecretSlot := func(slot, rawVal, scope, src string) string {
 		slot = sanitizeSecretSlotName(slot, "imported_secret")
+		base := slot
+		for i := 2; secretSet[slot] != "" && secretSet[slot] != rawVal; i++ {
+			slot = fmt.Sprintf("%s_%d", base, i)
+		}
 		if rawVal != "" {
 			opts.Redactor.RegisterSecret(rawVal)
 			if opts.CaptureSecret != nil {
 				opts.CaptureSecret(slot, rawVal)
 			}
 		}
-		if !secretSet[slot] {
-			secretSet[slot] = true
+		if _, exists := secretSet[slot]; !exists {
+			secretSet[slot] = rawVal
 			out.SecretBindings = append(out.SecretBindings, slot)
 		}
 		ref := "{{secret." + slot + "}}"
@@ -267,316 +272,285 @@ func ParseCURLCommand(raw string, opts ImportOptions) (*CURLParsed, error) {
 	addLocalSlot := func(rawPath, field string) string {
 		base := filepath.Base(strings.ReplaceAll(rawPath, "\\", "/"))
 		slot := sanitizeSecretSlotName(strings.TrimSuffix(base, filepath.Ext(base)), "attachment")
-		if !slotSet[slot] {
-			slotSet[slot] = true
+		if s, ok := strings.CutPrefix(rawPath, "<local:"); ok && strings.HasSuffix(s, ">") && ValidateLocalSlot(s[:len(s)-1]) == nil {
+			slot = s[:len(s)-1]
+		}
+		stem := slot
+		for i := 2; slotSet[slot] != "" && slotSet[slot] != rawPath; i++ {
+			slot = fmt.Sprintf("%s_%d", stem, i)
+		}
+		if _, exists := slotSet[slot]; !exists {
+			slotSet[slot] = rawPath
 			out.LocalFileSlots = append(out.LocalFileSlots, slot)
 		}
 		out.Losses = append(out.Losses, LossItem{
 			Code:     "curl-host-file-to-local-slot",
 			Severity: LossSecurityScrubbed,
 			Field:    field,
-			Message:  fmt.Sprintf("host file reference %q converted to logical slot %s (bind local file before sending)", filepath.Base(rawPath), FormatLocalFileRef(slot)),
+			Message:  fmt.Sprintf("host file reference converted to logical slot %s (bind local file before sending)", FormatLocalFileRef(slot)),
 		})
 		return slot
 	}
 
-	args := expandShortCURLFlags(tokens[1:])
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			for j := i + 1; j < len(args); j++ {
-				if targetURL == "" {
-					targetURL = args[j]
-				}
-			}
-			break
+	cookieValue := func(value string) string {
+		if value == "" || !opts.ScrubSecretsToRefs || templatePattern.MatchString(value) {
+			return value
 		}
+		out.Losses = append(out.Losses, LossItem{Code: "curl-cookie-scrubbed", Severity: LossSecurityScrubbed, Field: "Cookie",
+			Message: "inline Cookie scrubbed to secret reference; raw cookies are not persisted in shared requests"})
+		return addSecretSlot("cookie_header", value, "header", "curl-header")
+	}
 
-		var flagName, inlineVal string
-		hasInline := false
-		if strings.HasPrefix(arg, "--") {
-			if eq := strings.IndexByte(arg, '='); eq > 2 {
-				flagName = arg[:eq]
-				inlineVal = arg[eq+1:]
-				hasInline = true
-			} else {
-				flagName = arg
-			}
-		} else if strings.HasPrefix(arg, "-") && len(arg) > 1 {
-			flagName = arg
+	args, err := parseCURLArgs(tokens[1:])
+	if err != nil {
+		return nil, err
+	}
+	targetURL, extraURL, err := curlTarget(args)
+	if err != nil {
+		return nil, err
+	}
+	if extraURL {
+		out.Losses = append(out.Losses, LossItem{Code: "curl-extra-url-ignored", Severity: LossWarning,
+			Message: "additional URL ignored; single-request import uses the first URL"})
+	}
+	targetURL, fragment, hasFragment := strings.Cut(targetURL, "#")
+	baseURL, queryParams, urlLoss := splitCURLTargetURL(targetURL)
+	if hasFragment {
+		baseURL += "#" + fragment
+	}
+	if urlLoss != nil {
+		// Don't echo userinfo, tokens or the raw query into draft diagnostics.
+		urlLoss.Message = "URL had no scheme; defaulted to http://"
+		out.Losses = append(out.Losses, *urlLoss)
+	}
+	// A pasted command without credentials must not silently inherit the
+	// current project's default credentials for an unrelated destination.
+	authRef := &AuthRef{Mode: "none"}
+	setBasic := func(user, pass string) {
+		opts.Redactor.RegisterBasicPair(user, pass)
+		if pass != "" && opts.ScrubSecretsToRefs && !templatePattern.MatchString(pass) {
+			pass = addSecretSlot("basic_password", pass, "request-auth", "curl-auth")
 		}
+		authRef = &AuthRef{Mode: "inline", Inline: &AuthScheme{Type: "basic", Username: user, Password: pass}}
+	}
+	if u, err := url.Parse(baseURL); err == nil && u.User != nil {
+		pass, _ := u.User.Password()
+		setBasic(u.User.Username(), pass)
+		u.User = nil
+		baseURL = u.String()
+	} else if err != nil && strings.Contains(baseURL, "@") {
+		return nil, errors.New("invalid curl URL credentials")
+	}
 
-		nextVal := func() (string, error) {
-			if hasInline {
-				return inlineVal, nil
-			}
-			if i+1 >= len(args) {
-				return "", fmt.Errorf("missing argument for curl option %s", flagName)
-			}
-			i++
-			return args[i], nil
-		}
-
+	for _, arg := range args {
+		flagName, v := arg.name, arg.value
 		switch flagName {
-		case "":
-			if targetURL == "" {
-				targetURL = arg
-			} else {
-				out.Losses = append(out.Losses, LossItem{
-					Code:     "curl-extra-url-ignored",
-					Severity: LossWarning,
-					Message:  fmt.Sprintf("additional positional URL %q ignored; single-request import uses the first URL", arg),
-				})
-			}
-
-		case "--url":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
-			}
-			if targetURL == "" {
-				targetURL = v
-			}
-
+		case "", "--url": // already collected above
 		case "-X", "--request":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
-			}
 			explicitMethod = strings.ToUpper(strings.TrimSpace(v))
-
-		case "-G", "--get":
-			forceGet = true
-
-		case "-I", "--head":
-			forceHead = true
-
-		case "-H", "--header":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
+			if err := ValidateHTTPMethod(explicitMethod); err != nil {
+				return nil, errors.New("invalid curl request method")
 			}
+		case "-G", "--get", "--no-get":
+			forceGet = flagName != "--no-get"
+		case "-I", "--head", "--no-head":
+			forceHead = flagName != "--no-head"
+		case "-m", "--max-time":
+			d, err := time.ParseDuration(v + "s")
+			if err != nil || d < 0 || strings.Trim(v, "0123456789.") != "" {
+				return nil, errors.New("invalid curl --max-time; expected seconds")
+			}
+			timeout = ""
+			if d > 0 {
+				timeout = d.String()
+			} else {
+				out.Losses = append(out.Losses, LossItem{Code: "curl-no-timeout", Severity: LossWarning, Field: flagName,
+					Message: "--max-time 0 cannot disable GoTo's default timeout"})
+			}
+		case "-H", "--header":
 			if strings.HasPrefix(strings.TrimSpace(v), "@") {
-				out.Losses = append(out.Losses, LossItem{
-					Code:     "curl-header-file-unsupported",
-					Severity: LossUnsupported,
-					Field:    flagName,
-					Message:  fmt.Sprintf("reading headers from file (%s) is blocked for host safety", v),
-				})
+				out.Losses = append(out.Losses, LossItem{Code: "curl-header-file-unsupported", Severity: LossUnsupported, Field: flagName,
+					Message: "reading headers from a file is blocked for host safety"})
 				continue
 			}
 			k, val, ok := parseHeaderLine(v)
-			if !ok {
-				out.Losses = append(out.Losses, LossItem{
-					Code:     "curl-header-malformed",
-					Severity: LossWarning,
-					Field:    flagName,
-					Message:  fmt.Sprintf("ignored malformed header %q", v),
-				})
+			if !ok || !validCURLHeader(k, val) {
+				out.Losses = append(out.Losses, LossItem{Code: "curl-header-malformed", Severity: LossWarning, Field: flagName,
+					Message: "ignored malformed header"})
 				continue
 			}
-			lowerK := strings.ToLower(k)
-			if lowerK == "authorization" {
-				if parsedAuth := parseAuthorizationHeaderToAuth(val, opts.ScrubSecretsToRefs, addSecretSlot, opts.Redactor); parsedAuth != nil {
-					authRef = parsedAuth
+			// In curl "Name:" suppresses a default; "Name;" sends an empty field.
+			if val == "" && strings.HasSuffix(strings.TrimSpace(v), ":") {
+				if ValidateDisabledAutoHeaders([]string{k}) == nil && !AutoHeaderDisabled(disabled, k) {
+					disabled = append(disabled, k)
+				}
+				if strings.EqualFold(k, "Accept") {
+					suppressAccept = true
+				}
+				continue
+			}
+			if strings.EqualFold(k, "Authorization") {
+				if auth := parseAuthorizationHeaderToAuth(val, opts.ScrubSecretsToRefs, addSecretSlot, opts.Redactor); auth != nil {
+					authRef = auth
 					continue
 				}
 			}
-			if lowerK == "cookie" {
-				opts.Redactor.RegisterSecret(val)
-				out.Losses = append(out.Losses, LossItem{
-					Code:     "curl-cookie-scrubbed",
-					Severity: LossSecurityScrubbed,
-					Field:    "Cookie",
-					Message:  "inline Cookie header scrubbed to secret reference; raw session cookies are excluded from shared project files",
-				})
-				if opts.ScrubSecretsToRefs && !strings.Contains(val, "{{") {
-					val = addSecretSlot("cookie_header", val, "header", "curl-header")
-				}
-			} else if isSensitiveKeyName(lowerK) && opts.ScrubSecretsToRefs && !strings.Contains(val, "{{") && val != "" {
+			if strings.EqualFold(k, "Cookie") {
+				val = cookieValue(val)
+			} else if isSensitiveKeyName(k) && opts.ScrubSecretsToRefs && !templatePattern.MatchString(val) && val != "" {
 				opts.Redactor.RegisterSensitiveKey("header", k)
-				slot := sanitizeSecretSlotName(lowerK, "header_secret")
-				val = addSecretSlot(slot, val, "header", "curl-header")
+				val = addSecretSlot(k, val, "header", "curl-header")
 			}
 			headers = append(headers, KV{Name: k, Value: val})
-
 		case "-b", "--cookie":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
-			}
-			opts.Redactor.RegisterSecret(v)
-			out.Losses = append(out.Losses, LossItem{
-				Code:     "curl-cookie-scrubbed",
-				Severity: LossSecurityScrubbed,
-				Field:    flagName,
-				Message:  "curl -b/--cookie value scrubbed to secret reference; cookie jars and raw cookies are not persisted in shared requests",
-			})
-			ref := v
-			if opts.ScrubSecretsToRefs && !strings.Contains(v, "{{") {
-				ref = addSecretSlot("cookie_header", v, "header", "curl-cookie")
-			}
-			headers = append(headers, KV{Name: "Cookie", Value: ref})
-
-		case "-u", "--user":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
-			}
-			user, pass, hasPass := strings.Cut(v, ":")
-			opts.Redactor.RegisterBasicPair(user, pass)
-			passField := pass
-			if hasPass && pass != "" && opts.ScrubSecretsToRefs && !strings.Contains(pass, "{{") {
-				passField = addSecretSlot("basic_password", pass, "request-auth", "curl-auth")
-			}
-			authRef = &AuthRef{
-				Mode: "inline",
-				Inline: &AuthScheme{
-					Type:     "basic",
-					Username: user,
-					Password: passField,
-				},
-			}
-
-		case "-A", "--user-agent":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
-			}
-			headers = upsertHeaderKV(headers, "User-Agent", v)
-
-		case "-e", "--referer":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
-			}
-			headers = upsertHeaderKV(headers, "Referer", v)
-
-		case "-d", "--data", "--data-raw", "--data-ascii", "--data-binary":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
-			}
-			if flagName != "--data-raw" && strings.HasPrefix(v, "@") && len(v) > 1 {
-				filePath := v[1:]
-				binarySlot = addLocalSlot(filePath, flagName)
+			if !strings.Contains(v, "=") && !templatePattern.MatchString(v) {
+				out.Losses = append(out.Losses, LossItem{Code: "curl-cookie-file-unsupported", Severity: LossUnsupported, Field: flagName,
+					Message: "cookie files are not read during import"})
 				continue
 			}
-			dataParts = append(dataParts, v)
-
-		case "--data-urlencode":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
+			cookies = append(cookies, v)
+		case "-u", "--user":
+			user, pass, _ := strings.Cut(v, ":")
+			setBasic(user, pass)
+		case "--oauth2-bearer":
+			if strings.TrimSpace(v) == "" {
+				return nil, errors.New("empty curl bearer token")
 			}
-			urlEncodeParts = append(urlEncodeParts, v)
-
-		case "--json":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
+			authRef = parseAuthorizationHeaderToAuth("Bearer "+v, opts.ScrubSecretsToRefs, addSecretSlot, opts.Redactor)
+		case "-A", "--user-agent":
+			if v == "" {
+				disabled = append(disabled, "User-Agent")
+			} else {
+				defaults = upsertHeaderKV(defaults, "User-Agent", v)
 			}
-			hasJSONFlag = true
-			jsonPayload = v
-			headers = ensureHeaderKV(headers, "Content-Type", "application/json")
-			headers = ensureHeaderKV(headers, "Accept", "application/json")
-
-		case "-F", "--form", "--form-string":
-			v, err := nextVal()
-			if err != nil {
-				return nil, err
-			}
-			mf := parseCURLFormPart(v, flagName == "--form-string", addLocalSlot)
-			formParts = append(formParts, mf)
-
-		case "--compressed", "-s", "--silent", "-S", "--show-error", "-v", "--verbose", "-i", "--include":
-			if flagName == "--compressed" {
-				out.Losses = append(out.Losses, LossItem{
-					Code:     "curl-compressed-note",
-					Severity: LossInfo,
-					Field:    flagName,
-					Message:  "--compressed acknowledged; GoTo transport negotiates compression automatically",
-				})
-			}
-
-		case "-k", "--insecure", "-L", "--location", "--location-trusted",
-			"-x", "--proxy", "--proxy-user", "-E", "--cert", "--key", "--cacert",
-			"--capath", "--resolve", "--connect-to", "-o", "--output", "-O", "--remote-name",
-			"-D", "--dump-header", "-c", "--cookie-jar", "-m", "--max-time", "--connect-timeout",
-			"--retry", "--http1.1", "--http2", "--http3":
-			if curlUnsupportedFlagTakesValue(flagName) && !hasInline && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				i++
-			}
-			out.Losses = append(out.Losses, LossItem{
-				Code:     "curl-flag-unsupported",
-				Severity: LossUnsupported,
-				Field:    flagName,
-				Message:  fmt.Sprintf("curl option %s is not stored in shared Request YAML (transport/TLS/output options belong to runtime settings)", flagName),
-			})
-
-		default:
-			if strings.HasPrefix(flagName, "-") {
-				if !hasInline && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") && !looksLikeURLToken(args[i+1]) && targetURL != "" {
-					i++
+		case "-e", "--referer":
+			defaults = upsertHeaderKV(defaults, "Referer", v)
+		case "-r", "--range":
+			defaults = upsertHeaderKV(defaults, "Range", "bytes="+v)
+		case "--url-query":
+			part, raw := strings.CutPrefix(v, "+")
+			if !raw {
+				part, err = curlEncodeData(v)
+				if err != nil {
+					return nil, err
 				}
-				out.Losses = append(out.Losses, LossItem{
-					Code:     "curl-flag-unsupported",
-					Severity: LossUnsupported,
-					Field:    flagName,
-					Message:  fmt.Sprintf("unsupported curl option %s ignored", flagName),
-				})
 			}
+			urlQuery = append(urlQuery, parseFormURLEncodedKVs(part)...)
+		case "-T", "--upload-file":
+			if fileSlot != "" {
+				return nil, errCURLMixedBody
+			}
+			upload = true
+			fileSlot = addLocalSlot(v, flagName)
+		case "-d", "--data", "--data-ascii", "--data-binary", "--data-raw", "--data-urlencode", "--json":
+			hasJSON = hasJSON || flagName == "--json"
+			if flagName == "--data-urlencode" {
+				v, err = curlEncodeData(v)
+				if err != nil {
+					return nil, err
+				}
+			} else if flagName != "--data-raw" && strings.HasPrefix(v, "@") {
+				if fileSlot != "" {
+					return nil, errCURLMixedBody
+				}
+				fileSlot = addLocalSlot(v[1:], flagName)
+				continue
+			}
+			if data.Len() > 0 && flagName != "--json" {
+				data.WriteByte('&')
+			}
+			data.WriteString(v)
+			hasData = true // an explicitly empty body still implies POST
+		case "-F", "--form", "--form-string":
+			part, err := parseCURLFormPart(v, flagName == "--form-string", addLocalSlot)
+			if err != nil {
+				return nil, err
+			}
+			formParts = append(formParts, part)
+		case "--compressed":
+			out.Losses = append(out.Losses, LossItem{Code: "curl-compressed-note", Severity: LossInfo, Field: flagName,
+				Message: "--compressed acknowledged; GoTo transport negotiates compression automatically"})
+		case "--noproxy":
+			out.Losses = append(out.Losses, LossItem{Code: "curl-flag-unsupported", Severity: LossUnsupported, Field: flagName,
+				Message: "curl option --noproxy is not imported; requests still use GoTo's proxy settings"})
+		case "-s", "--silent", "-S", "--show-error", "-v", "--verbose", "-i", "--include", "--show-headers", "-g", "--globoff":
+		default:
+			out.Losses = append(out.Losses, LossItem{Code: "curl-flag-unsupported", Severity: LossUnsupported, Field: flagName,
+				Message: fmt.Sprintf("curl option %s is not imported; check runtime settings", flagName)})
 		}
 	}
-
-	if targetURL == "" {
-		return nil, errors.New("curl command does not contain a target URL")
+	if len(cookies) > 0 && findHeaderValue(headers, "Cookie") == "" {
+		headers = append(headers, KV{Name: "Cookie", Value: cookieValue(strings.Join(cookies, "; "))})
 	}
-
-	baseURL, parsedQuery, urlLoss := splitCURLTargetURL(targetURL)
-	if urlLoss != nil {
-		out.Losses = append(out.Losses, *urlLoss)
-	}
-	queryParams = append(queryParams, parsedQuery...)
-
-	if forceGet {
-		for _, dp := range dataParts {
-			queryParams = append(queryParams, parseFormURLEncodedKVs(dp)...)
+	for _, h := range defaults {
+		if !AutoHeaderDisabled(disabled, h.Name) {
+			headers = ensureHeaderKV(headers, h.Name, h.Value)
 		}
-		for _, up := range urlEncodeParts {
-			f := parseDataURLEncodeField(up, addLocalSlot)
-			queryParams = append(queryParams, KV{Name: f.Name, Value: f.Value})
-		}
-		dataParts = nil
-		urlEncodeParts = nil
 	}
-
+	if hasJSON {
+		if !AutoHeaderDisabled(disabled, "Content-Type") {
+			headers = ensureHeaderKV(headers, "Content-Type", "application/json")
+		}
+		if !suppressAccept {
+			headers = ensureHeaderKV(headers, "Accept", "application/json")
+		}
+	}
+	if (fileSlot != "" && (hasData || forceGet)) || (len(formParts) > 0 && (hasData || fileSlot != "" || forceGet)) {
+		return nil, errCURLMixedBody
+	}
+	if forceGet && hasData {
+		// curl uses the -G data instead of --url-query when both are set.
+		queryParams = append(queryParams, parseFormURLEncodedKVs(data.String())...)
+		hasData = false
+	} else {
+		queryParams = append(queryParams, urlQuery...)
+	}
+	for i, q := range queryParams {
+		if isSensitiveKeyName(q.Name) && q.Value != "" && opts.ScrubSecretsToRefs && !templatePattern.MatchString(q.Value) {
+			queryParams[i].Value = addSecretSlot("query_"+q.Name, q.Value, "query", "curl-query")
+		}
+	}
 	method := explicitMethod
 	if method == "" {
 		switch {
 		case forceHead:
 			method = "HEAD"
-		case forceGet:
-			method = "GET"
-		case hasJSONFlag || len(dataParts) > 0 || len(urlEncodeParts) > 0 || len(formParts) > 0 || binarySlot != "":
+		case upload:
+			method = "PUT"
+		case hasData || len(formParts) > 0 || fileSlot != "":
 			method = "POST"
 		default:
 			method = "GET"
 		}
 	}
-
-	bodyCfg, bodyErr := buildCURLBody(
-		hasJSONFlag,
-		jsonPayload,
-		dataParts,
-		urlEncodeParts,
-		formParts,
-		binarySlot,
-		headers,
-		addLocalSlot,
-	)
-	if bodyErr != nil {
-		return nil, bodyErr
+	var bodyCfg *Body
+	switch {
+	case len(formParts) > 0:
+		bodyCfg, err = (&TypedBody{Kind: BodyFormData, MultipartParts: formParts}).ToBody()
+	case fileSlot != "":
+		bodyCfg, err = (&TypedBody{Kind: BodyBinary, LocalFile: fileSlot}).ToBody()
+	case hasData:
+		ct := findHeaderValue(headers, "Content-Type")
+		if hasJSON && ct == "" {
+			ct = "application/json"
+		}
+		bodyCfg, err = buildCURLBody(data.String(), ct)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// --data defaults to this media type even for plain strings or files.
+	if !AutoHeaderDisabled(disabled, "Content-Type") {
+		switch {
+		case upload:
+			if findHeaderValue(headers, "Content-Type") == "" {
+				disabled = append(disabled, "Content-Type")
+			}
+		case hasData || fileSlot != "":
+			if bodyCfg.Type != BodyURLEncoded {
+				headers = ensureHeaderKV(headers, "Content-Type", "application/x-www-form-urlencoded")
+			}
+		}
 	}
 
 	reqName := deriveRequestNameFromURL(method, baseURL)
@@ -585,12 +559,14 @@ func ParseCURLCommand(raw string, opts ImportOptions) (*CURLParsed, error) {
 		ID:            "req-" + sanitizeSlug(reqName, "curl-request"),
 		Name:          reqName,
 		Protocol:      "http",
+		Timeout:       timeout,
 		HTTP: &HTTPDef{
-			Method:  method,
-			URL:     baseURL,
-			Query:   queryParams,
-			Headers: headers,
-			Body:    bodyCfg,
+			Method:              method,
+			URL:                 baseURL,
+			Query:               queryParams,
+			Headers:             headers,
+			Body:                bodyCfg,
+			DisabledAutoHeaders: disabled,
 		},
 		Auth: authRef,
 	}
@@ -599,300 +575,8 @@ func ParseCURLCommand(raw string, opts ImportOptions) (*CURLParsed, error) {
 	return out, nil
 }
 
-// ExportCURL builds a runnable POSIX-quoted curl command with variables and
-// secrets resolved. It is intentionally unredacted and should only be shown to
-// the local user who owns those credentials.
-func ExportCURL(p *Project, entry *RequestEntry, envID string, secrets SecretProvider) (*CURLExportResult, error) {
-	return exportCURL(p, entry, envID, secrets, false)
-}
-
-// ExportRedactedCURL builds a POSIX-quoted curl command for entry with all
-// secrets and sensitive fields scrubbed via Redactor (`***` or `{{secret.name}}`).
-func ExportRedactedCURL(p *Project, entry *RequestEntry, envID string, secrets SecretProvider) (*CURLExportResult, error) {
-	return exportCURL(p, entry, envID, secrets, true)
-}
-
-func exportCURL(p *Project, entry *RequestEntry, envID string, secrets SecretProvider, redact bool) (*CURLExportResult, error) {
-	if entry == nil || entry.Request == nil || entry.Request.HTTP == nil {
-		return nil, errors.New("HTTP request entry is required")
-	}
-	req := entry.Request
-	httpDef := req.HTTP
-	red := NewRedactor()
-
-	var secretRefs []string
-	var envVars map[string]string
-	if p != nil {
-		targetEnv := envID
-		if targetEnv == "" {
-			targetEnv = defaultProjectEnvID(p)
-		}
-		if merged, env, err := p.ResolveVars(entry, targetEnv); err == nil {
-			envVars = merged
-			if env != nil {
-				for _, secName := range env.Secrets {
-					if !slices.Contains(secretRefs, secName) {
-						secretRefs = append(secretRefs, secName)
-					}
-					if secrets != nil {
-						if val, ok := secrets.Get(secName); ok && val != "" {
-							red.RegisterSecret(val)
-						}
-					}
-				}
-			}
-		}
-	}
-
-	redactedCount := 0
-	var notes []LossItem
-	resolveValue := func(raw string, keyHint string) string {
-		if raw == "" {
-			return ""
-		}
-		if !redact {
-			out, err := NewResolver(envVars, secrets).Resolve(raw)
-			if err != nil {
-				notes = append(notes, LossItem{
-					Code:     "curl-export-unresolved-value",
-					Severity: LossWarning,
-					Field:    keyHint,
-					Message:  err.Error(),
-				})
-				return raw
-			}
-			return out
-		}
-		if isSensitiveKeyName(keyHint) && !strings.Contains(raw, "{{") {
-			red.RegisterSecret(raw)
-			redactedCount++
-			return redactedMask
-		}
-		out := templatePattern.ReplaceAllStringFunc(raw, func(match string) string {
-			sub := templatePattern.FindStringSubmatch(match)
-			if len(sub) < 2 {
-				return match
-			}
-			expr := strings.TrimSpace(sub[1])
-			if strings.HasPrefix(expr, "secret.") {
-				secName := strings.TrimSpace(strings.TrimPrefix(expr, "secret."))
-				if !slices.Contains(secretRefs, secName) {
-					secretRefs = append(secretRefs, secName)
-				}
-				redactedCount++
-				return "{{secret." + secName + "}}"
-			}
-			if envVars != nil {
-				if v, ok := envVars[expr]; ok {
-					return red.RedactString(v)
-				}
-			}
-			return match
-		})
-		scrubbed := red.RedactString(out)
-		if scrubbed != out {
-			redactedCount++
-		}
-		return scrubbed
-	}
-
-	var localSlots []string
-	method := strings.ToUpper(strings.TrimSpace(httpDef.Method))
-	if method == "" {
-		method = "GET"
-	}
-
-	fullURL := resolveValue(httpDef.URL, "url")
-	var queryParts []string
-	for _, q := range httpDef.Query {
-		if !q.IsEnabled() || strings.TrimSpace(q.Name) == "" {
-			continue
-		}
-		qk := url.QueryEscape(resolveValue(q.Name, ""))
-		qv := url.QueryEscape(resolveValue(q.Value, q.Name))
-		queryParts = append(queryParts, qk+"="+qv)
-	}
-	if len(queryParts) > 0 {
-		sep := "?"
-		if strings.Contains(fullURL, "?") {
-			sep = "&"
-		}
-		fullURL += sep + strings.Join(queryParts, "&")
-	}
-
-	var lines []string
-	lines = append(lines, fmt.Sprintf("curl -X %s %s", posixQuote(method), posixQuote(fullURL)))
-
-	// Resolve effective Auth across project -> folder -> request
-	var effectiveScheme *AuthScheme
-	if p != nil {
-		if eff, err := p.ResolveEffectiveAuth(entry, req); err == nil && eff != nil && eff.Scheme != nil {
-			effectiveScheme = eff.Scheme
-		}
-	}
-	if effectiveScheme == nil && req.Auth != nil && req.Auth.Mode == "inline" {
-		effectiveScheme = req.Auth.Inline
-	}
-
-	if effectiveScheme != nil {
-		switch strings.ToLower(strings.TrimSpace(effectiveScheme.Type)) {
-		case "bearer":
-			tok := effectiveScheme.Token
-			if redact && (tok == "" || !strings.Contains(tok, "{{secret.")) {
-				redactedCount++
-				tok = redactedMask
-			} else {
-				tok = resolveValue(tok, "authorization")
-			}
-			lines = append(lines, fmt.Sprintf("  -H %s", posixQuote("Authorization: Bearer "+tok)))
-		case "basic":
-			user := resolveValue(effectiveScheme.Username, "username")
-			pass := effectiveScheme.Password
-			if redact && (pass == "" || !strings.Contains(pass, "{{secret.")) {
-				redactedCount++
-				pass = redactedMask
-			} else {
-				pass = resolveValue(pass, "password")
-			}
-			lines = append(lines, fmt.Sprintf("  -u %s", posixQuote(user+":"+pass)))
-		case "apikey", "api-key":
-			inLoc := NormalizeAPIKeyLocation(effectiveScheme.In)
-			val := effectiveScheme.Value
-			if redact && (val == "" || !strings.Contains(val, "{{secret.")) {
-				redactedCount++
-				val = redactedMask
-			} else {
-				val = resolveValue(val, effectiveScheme.Name)
-			}
-			if inLoc == "query" {
-				notes = append(notes, LossItem{
-					Code:     "curl-export-apikey-query",
-					Severity: LossInfo,
-					Field:    effectiveScheme.Name,
-					Message:  fmt.Sprintf("API key %q in query is redacted as %s", effectiveScheme.Name, val),
-				})
-			} else if effectiveScheme.Name != "" {
-				lines = append(lines, fmt.Sprintf("  -H %s", posixQuote(effectiveScheme.Name+": "+val)))
-			}
-		}
-	}
-
-	for _, h := range httpDef.Headers {
-		if !h.IsEnabled() || strings.TrimSpace(h.Name) == "" {
-			continue
-		}
-		hv := resolveValue(h.Value, h.Name)
-		lines = append(lines, fmt.Sprintf("  -H %s", posixQuote(h.Name+": "+hv)))
-	}
-
-	if httpDef.Body != nil {
-		tb, _ := InspectBody(httpDef.Body)
-		if tb != nil {
-			switch tb.Kind {
-			case BodyJSON:
-				if tb.JSONNode != nil {
-					var obj any
-					if err := tb.JSONNode.Decode(&obj); err == nil {
-						if b, err := json.Marshal(obj); err == nil {
-							bodyText := resolveValue(string(b), "")
-							lines = append(lines, fmt.Sprintf("  --data-raw %s", posixQuote(bodyText)))
-						}
-					}
-				}
-			case BodyText, BodyXML:
-				if tb.Text != "" {
-					bodyText := resolveValue(tb.Text, "")
-					lines = append(lines, fmt.Sprintf("  --data-raw %s", posixQuote(bodyText)))
-				}
-			case BodyURLEncoded:
-				for _, f := range tb.FormFields {
-					if !f.IsEnabled() || strings.TrimSpace(f.Name) == "" {
-						continue
-					}
-					fv := resolveValue(f.Value, f.Name)
-					lines = append(lines, fmt.Sprintf("  --data-urlencode %s", posixQuote(f.Name+"="+fv)))
-				}
-			case BodyFormData:
-				for _, mp := range tb.MultipartParts {
-					if !mp.IsEnabled() || strings.TrimSpace(mp.Name) == "" {
-						continue
-					}
-					if mp.EffectiveKind() == "file" {
-						fileRef := mp.File
-						if !redact && mp.LocalFile != "" {
-							fileRef = mp.LocalFile
-						} else if !redact && mp.File != "" {
-							fileRef = mp.File
-						} else if mp.LocalFile != "" {
-							localSlots = append(localSlots, mp.LocalFile)
-							fileRef = "<local:" + mp.LocalFile + ">"
-							notes = append(notes, LossItem{
-								Code:     "curl-export-local-slot",
-								Severity: LossSecurityScrubbed,
-								Field:    mp.Name,
-								Message:  fmt.Sprintf("multipart file field %q references local slot local:%s; host path omitted", mp.Name, mp.LocalFile),
-							})
-						} else if ref, err := ParseFileRef(mp.File); err == nil && ref.Kind == FileRefLocal {
-							localSlots = append(localSlots, ref.Slot)
-							fileRef = "<local:" + ref.Slot + ">"
-							notes = append(notes, LossItem{
-								Code:     "curl-export-local-slot",
-								Severity: LossSecurityScrubbed,
-								Field:    mp.Name,
-								Message:  fmt.Sprintf("multipart file field %q references local slot local:%s; host path omitted", mp.Name, ref.Slot),
-							})
-						}
-						part := mp.Name + "=@" + fileRef
-						if mp.ContentType != "" {
-							part += ";type=" + mp.ContentType
-						}
-						lines = append(lines, fmt.Sprintf("  -F %s", posixQuote(part)))
-					} else {
-						mv := resolveValue(mp.Value, mp.Name)
-						lines = append(lines, fmt.Sprintf("  -F %s", posixQuote(mp.Name+"="+mv)))
-					}
-				}
-			case BodyBinary:
-				fileRef := tb.File
-				if !redact && tb.LocalFile != "" {
-					fileRef = tb.LocalFile
-				} else if !redact && tb.File != "" {
-					fileRef = tb.File
-				} else if tb.LocalFile != "" {
-					localSlots = append(localSlots, tb.LocalFile)
-					fileRef = "<local:" + tb.LocalFile + ">"
-					notes = append(notes, LossItem{
-						Code:     "curl-export-local-slot",
-						Severity: LossSecurityScrubbed,
-						Field:    "body.file",
-						Message:  fmt.Sprintf("binary body references local slot local:%s; host path omitted", tb.LocalFile),
-					})
-				}
-				if fileRef != "" {
-					lines = append(lines, fmt.Sprintf("  --data-binary %s", posixQuote("@"+fileRef)))
-				}
-			}
-		}
-	}
-
-	return &CURLExportResult{
-		Command:        strings.Join(lines, " \\\n"),
-		RedactedCount:  redactedCount,
-		SecretRefs:     secretRefs,
-		LocalFileSlots: localSlots,
-		Notes:          notes,
-	}, nil
-}
-
-func posixQuote(s string) string {
-	if s == "" {
-		return "''"
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 func tokenizeCURL(raw string) (tokens []string, losses []LossItem, blocked bool, err error) {
-	src := strings.ReplaceAll(raw, "\r\n", "\n")
+	src := strings.TrimPrefix(raw, "\ufeff")
 
 	var cur strings.Builder
 	inToken := false
@@ -926,6 +610,19 @@ func tokenizeCURL(raw string) (tokens []string, losses []LossItem, blocked bool,
 					cur.WriteByte('\r')
 				case 't':
 					cur.WriteByte('\t')
+				case 'a', 'b', 'f', 'v', 'x', 'u', 'U':
+					// ANSI-C escapes in browser-generated bash copies. Preserve
+					// unknown or incomplete escapes instead of dropping bytes.
+					if v, multi, tail, e := strconv.UnquoteChar(src[i-1:], '\''); e == nil {
+						if multi {
+							cur.WriteRune(v)
+						} else {
+							cur.WriteByte(byte(v))
+						}
+						i = len(src) - len(tail) - 1
+					} else {
+						cur.WriteString(src[i-1 : i+1])
+					}
 				case '\\', '\'', '"':
 					cur.WriteByte(src[i])
 				default:
@@ -938,6 +635,19 @@ func tokenizeCURL(raw string) (tokens []string, losses []LossItem, blocked bool,
 			continue
 		}
 
+		// Recognize both line endings without changing literal CRLF bytes in
+		// quoted payloads. curl.exe copies can also use cmd's caret continuation.
+		if ch == '\\' || (ch == '^' && !inDouble && len(tokens) > 0 && strings.EqualFold(tokens[0], "curl.exe")) {
+			if strings.HasPrefix(src[i+1:], "\r\n") {
+				i += 2
+				continue
+			}
+			if strings.HasPrefix(src[i+1:], "\n") {
+				i++
+				continue
+			}
+		}
+
 		if inDouble {
 			if ch == '"' {
 				inDouble = false
@@ -945,10 +655,6 @@ func tokenizeCURL(raw string) (tokens []string, losses []LossItem, blocked bool,
 			}
 			if ch == '\\' && i+1 < len(src) {
 				next := src[i+1]
-				if next == '\n' {
-					i++
-					continue
-				}
 				if next == '"' || next == '\\' || next == '$' || next == '`' {
 					cur.WriteByte(next)
 					i++
@@ -969,10 +675,6 @@ func tokenizeCURL(raw string) (tokens []string, losses []LossItem, blocked bool,
 
 		if ch == '\\' {
 			if i+1 < len(src) {
-				if src[i+1] == '\n' {
-					i++
-					continue
-				}
 				i++
 				inToken = true
 				cur.WriteByte(src[i])
@@ -1007,7 +709,11 @@ func tokenizeCURL(raw string) (tokens []string, losses []LossItem, blocked bool,
 			continue
 		}
 
-		if ch == ';' || ch == '|' || ch == '>' || ch == '<' || (ch == '&' && i+1 < len(src) && src[i+1] == '&') {
+		chain := ch == '&' && (!inToken || i+1 == len(src) || strings.ContainsRune("& \r\n\t", rune(src[i+1])))
+		if ch == '\n' && len(tokens) > 0 && startsCURLCommand(strings.TrimLeft(src[i+1:], " \t")) {
+			chain = true
+		}
+		if ch == ';' || ch == '|' || ch == '>' || ch == '<' || chain {
 			blocked = true
 			losses = append(losses, LossItem{
 				Code:     "curl-shell-construct-blocked",
@@ -1048,76 +754,6 @@ func tokenizeCURL(raw string) (tokens []string, losses []LossItem, blocked bool,
 		tokens = append(tokens, cur.String())
 	}
 	return tokens, losses, blocked, nil
-}
-
-func expandShortCURLFlags(args []string) []string {
-	valueTakingShort := map[byte]bool{
-		'X': true,
-		'H': true,
-		'd': true,
-		'F': true,
-		'u': true,
-		'A': true,
-		'e': true,
-		'b': true,
-		'o': true,
-		'D': true,
-		'c': true,
-		'x': true,
-		'E': true,
-		'm': true,
-	}
-	boolShort := map[byte]bool{
-		'G': true,
-		'I': true,
-		'k': true,
-		'L': true,
-		's': true,
-		'S': true,
-		'v': true,
-		'i': true,
-		'O': true,
-	}
-
-	var out []string
-	for _, a := range args {
-		if !strings.HasPrefix(a, "-") || strings.HasPrefix(a, "--") || len(a) <= 2 {
-			out = append(out, a)
-			continue
-		}
-		first := a[1]
-		if valueTakingShort[first] {
-			out = append(out, "-"+string(first), a[2:])
-			continue
-		}
-		allBool := true
-		for i := 1; i < len(a); i++ {
-			if !boolShort[a[i]] {
-				allBool = false
-				break
-			}
-		}
-		if allBool {
-			for i := 1; i < len(a); i++ {
-				out = append(out, "-"+string(a[i]))
-			}
-			continue
-		}
-		out = append(out, a)
-	}
-	return out
-}
-
-func curlUnsupportedFlagTakesValue(flag string) bool {
-	switch flag {
-	case "-x", "--proxy", "--proxy-user", "-E", "--cert", "--key", "--cacert",
-		"--capath", "--resolve", "--connect-to", "-o", "--output",
-		"-D", "--dump-header", "-c", "--cookie-jar", "-m", "--max-time",
-		"--connect-timeout", "--retry":
-		return true
-	default:
-		return false
-	}
 }
 
 func looksLikeURLToken(tok string) bool {
@@ -1216,7 +852,8 @@ func ensureHeaderKV(headers []KV, key, val string) []KV {
 func splitCURLTargetURL(rawURL string) (string, []KV, *LossItem) {
 	trimmed := strings.TrimSpace(rawURL)
 	var loss *LossItem
-	if !strings.Contains(trimmed, "://") && !strings.HasPrefix(trimmed, "{{") {
+	beforeQuery, _, _ := strings.Cut(trimmed, "?")
+	if !strings.Contains(beforeQuery, "://") && !strings.HasPrefix(trimmed, "{{") {
 		trimmed = "http://" + trimmed
 		loss = &LossItem{
 			Code:     "curl-url-default-scheme",
@@ -1263,179 +900,6 @@ func parseFormURLEncodedKVs(raw string) []KV {
 		out = append(out, KV{Name: k, Value: v})
 	}
 	return out
-}
-
-func parseDataURLEncodeField(expr string, addLocalSlot func(rawPath, field string) string) FormField {
-	if idx := strings.IndexByte(expr, '='); idx >= 0 {
-		name := expr[:idx]
-		val := expr[idx+1:]
-		if name == "" {
-			return FormField{Name: "value", Value: val}
-		}
-		return FormField{Name: name, Value: val}
-	}
-	if idx := strings.IndexByte(expr, '@'); idx >= 0 {
-		name := expr[:idx]
-		filePath := expr[idx+1:]
-		if name == "" {
-			name = "file"
-		}
-		slot := addLocalSlot(filePath, "--data-urlencode")
-		return FormField{Name: name, Value: FormatLocalFileRef(slot)}
-	}
-	return FormField{Name: expr, Value: ""}
-}
-
-func parseCURLFormPart(expr string, forceString bool, addLocalSlot func(rawPath, field string) string) MultipartPart {
-	name, rest, hasEq := strings.Cut(expr, "=")
-	if !hasEq {
-		return MultipartPart{
-			Name:  strings.TrimSpace(expr),
-			Kind:  "text",
-			Value: "",
-		}
-	}
-	name = strings.TrimSpace(name)
-	if forceString {
-		return MultipartPart{
-			Name:  name,
-			Kind:  "text",
-			Value: rest,
-		}
-	}
-
-	segments := strings.Split(rest, ";")
-	mainVal := segments[0]
-	contentType := ""
-	fileName := ""
-	for _, seg := range segments[1:] {
-		seg = strings.TrimSpace(seg)
-		lowerSeg := strings.ToLower(seg)
-		if strings.HasPrefix(lowerSeg, "type=") {
-			contentType = strings.Trim(strings.TrimSpace(seg[5:]), `"'`)
-		} else if strings.HasPrefix(lowerSeg, "filename=") {
-			fileName = strings.Trim(strings.TrimSpace(seg[9:]), `"'`)
-		}
-	}
-
-	if (strings.HasPrefix(mainVal, "@") || strings.HasPrefix(mainVal, "<")) && len(mainVal) > 1 {
-		filePath := mainVal[1:]
-		slot := addLocalSlot(filePath, "-F "+name)
-		return MultipartPart{
-			Name:        name,
-			Kind:        "file",
-			LocalFile:   slot,
-			FileName:    fileName,
-			ContentType: contentType,
-		}
-	}
-
-	return MultipartPart{
-		Name:        name,
-		Kind:        "text",
-		Value:       mainVal,
-		ContentType: contentType,
-	}
-}
-
-func buildCURLBody(
-	hasJSONFlag bool,
-	jsonPayload string,
-	dataParts []string,
-	urlEncodeParts []string,
-	formParts []MultipartPart,
-	binarySlot string,
-	headers []KV,
-	addLocalSlot func(rawPath, field string) string,
-) (*Body, error) {
-	if len(formParts) > 0 {
-		tb := &TypedBody{
-			Kind:           BodyFormData,
-			MultipartParts: formParts,
-		}
-		return tb.ToBody()
-	}
-	if binarySlot != "" {
-		tb := &TypedBody{
-			Kind:      BodyBinary,
-			LocalFile: binarySlot,
-		}
-		return tb.ToBody()
-	}
-	if hasJSONFlag {
-		node, err := parseJSONOrScalarYAMLNode(jsonPayload)
-		if err != nil {
-			return nil, err
-		}
-		tb := &TypedBody{
-			Kind:           BodyJSON,
-			JSONNode:       node,
-			HasInlineValue: true,
-		}
-		return tb.ToBody()
-	}
-	if len(urlEncodeParts) > 0 && len(dataParts) == 0 {
-		var fields []FormField
-		for _, up := range urlEncodeParts {
-			fields = append(fields, parseDataURLEncodeField(up, addLocalSlot))
-		}
-		tb := &TypedBody{
-			Kind:           BodyURLEncoded,
-			FormFields:     fields,
-			HasInlineValue: true,
-		}
-		return tb.ToBody()
-	}
-	if len(dataParts) == 0 && len(urlEncodeParts) == 0 {
-		return nil, nil
-	}
-
-	combined := strings.Join(dataParts, "&")
-	ct := strings.ToLower(findHeaderValue(headers, "Content-Type"))
-
-	if strings.Contains(ct, "json") || (!strings.Contains(ct, "urlencoded") && looksLikeJSONObjectOrArray(combined)) {
-		node, err := parseJSONOrScalarYAMLNode(combined)
-		if err == nil {
-			tb := &TypedBody{
-				Kind:           BodyJSON,
-				JSONNode:       node,
-				HasInlineValue: true,
-			}
-			return tb.ToBody()
-		}
-	}
-	if strings.Contains(ct, "xml") {
-		tb := &TypedBody{
-			Kind:           BodyXML,
-			Text:           combined,
-			HasInlineValue: true,
-		}
-		return tb.ToBody()
-	}
-	if (strings.Contains(ct, "urlencoded") || (ct == "" && strings.Contains(combined, "="))) && !strings.Contains(combined, "\n") {
-		kvs := parseFormURLEncodedKVs(combined)
-		var fields []FormField
-		for _, kv := range kvs {
-			fields = append(fields, FormField{Name: kv.Name, Value: kv.Value})
-		}
-		for _, up := range urlEncodeParts {
-			fields = append(fields, parseDataURLEncodeField(up, addLocalSlot))
-		}
-		if len(fields) > 0 {
-			tb := &TypedBody{
-				Kind:           BodyURLEncoded,
-				FormFields:     fields,
-				HasInlineValue: true,
-			}
-			return tb.ToBody()
-		}
-	}
-	tb := &TypedBody{
-		Kind:           BodyText,
-		Text:           combined,
-		HasInlineValue: true,
-	}
-	return tb.ToBody()
 }
 
 func parseJSONOrScalarYAMLNode(raw string) (*yaml.Node, error) {

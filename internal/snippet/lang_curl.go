@@ -15,13 +15,22 @@ func renderCURL(snap *snapshot, res *Result) string {
 	writeReviewHeader(&b, snap, res, "#")
 
 	args := []string{"curl"}
-	if snap.Method != "" {
+	if snap.Method == "HEAD" && !snap.Body.HasBody {
+		args = append(args, "--head")
+	} else if snap.Method != "" {
 		args = append(args, "-X", shellLiteral(snap.Method))
+	}
+	if strings.ContainsAny(literal(snap.URL), "[]{}") {
+		args = append(args, "--globoff")
 	}
 	args = append(args, shellLiteral(literal(snap.URL)))
 
 	plain, contentType, hasCT := headerPairs(snap)
 	for _, h := range plain {
+		if literal(h.Value) == "" {
+			args = append(args, "-H", shellLiteral(h.Name+";"))
+			continue
+		}
 		segs := valueWithPrefix(h.Name+": ", h.Value)
 		args = append(args, "-H", shellValue(segs))
 	}
@@ -133,7 +142,7 @@ func curlBodyArgs(snap *snapshot, res *Result, args *[]string) {
 			return
 		}
 		for _, f := range body.Fields {
-			segs := valueWithPrefix(f.Name+"=", f.Value)
+			segs := valueWithPrefix(url.QueryEscape(f.Name)+"=", f.Value)
 			*args = append(*args, "--data-urlencode", shellValue(segs))
 		}
 		res.Notes = append(res.Notes, Note{Code: "snippet-urlencoded-runtime-curl",
@@ -142,7 +151,11 @@ func curlBodyArgs(snap *snapshot, res *Result, args *[]string) {
 
 	case bodyMultipart:
 		for _, part := range body.Parts {
-			*args = append(*args, "-F", shellMultipartField(part))
+			flag := "--form-string" // do not let a text value or secret expand to @file
+			if part.IsFile {
+				flag = "-F"
+			}
+			*args = append(*args, flag, shellMultipartField(part))
 		}
 	}
 }

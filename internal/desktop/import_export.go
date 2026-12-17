@@ -342,6 +342,12 @@ func (a *App) OpenExportModal(kind int) {
 		return
 	}
 	st := a.Interop()
+	// The code dialog has no visible output path or overwrite checkbox. Never
+	// reuse an earlier destination (especially one from a package export).
+	if kind == ExportKindCURL || st.ExportKind == ExportKindCURL {
+		st.ExportOutputPath = ""
+		st.ExportOverwrite = false
+	}
 	st.ExportKind = kind
 	st.ExportCURLRedact = false
 	st.ExportErr = ""
@@ -628,13 +634,10 @@ func (a *App) ExecuteExportToFile() {
 	switch st.ExportKind {
 	case ExportKindCURL:
 		a.RefreshExportPreview()
-		if st.ExportErr != "" {
-			return
+		if st.ExportCURL != nil {
+			a.saveCURLPreview(st, targetPath)
 		}
-		if err := writeExportBytes(targetPath, []byte(st.ExportPreviewText+"\n")); err != nil {
-			st.ExportErr = err.Error()
-			return
-		}
+		return
 	case ExportKindPortableReq:
 		_, losses, err := core.ExportPortableBundleToFile(p, targetPath, st.ExportOverwrite, core.PortableExportOptions{
 			Scope:         core.ScopeRequest,
@@ -694,8 +697,22 @@ func (a *App) ExecuteExportToFile() {
 		}
 	}
 
-	im := a.interopMsg()
-	msg := fmt.Sprintf(im.ExportSavedStatus, filepath.Base(targetPath))
+	a.exportSaved(st, targetPath)
+}
+
+// Save exactly the reviewed command, not a freshly resolved (possibly
+// unredacted) request. Runnable commands can contain local credentials.
+func (a *App) saveCURLPreview(st *InteropState, path string) {
+	st.ExportErr, st.ExportNotice = "", ""
+	if err := writePrivateFileAtomic(path, []byte(st.ExportCURL.Command+"\n")); err != nil {
+		st.ExportErr = err.Error()
+		return
+	}
+	a.exportSaved(st, path)
+}
+
+func (a *App) exportSaved(st *InteropState, targetPath string) {
+	msg := fmt.Sprintf(a.interopMsg().ExportSavedStatus, filepath.Base(targetPath))
 	st.ExportNotice = msg
 	a.status = msg
 	a.notifySuccess(a.feedbackMsg().ExportOK)

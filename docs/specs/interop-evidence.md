@@ -30,7 +30,9 @@
 ## 2. cURL 解析与脱敏导出矩阵
 
 ### 2.1 词法与安全边界
-- 支持单引号 `'...'`、双引号 `"..."`（含 `\"`、`\\` 转义）、ANSI-C 引号 `$'...'`（`\n`、`\r`、`\t`、`\'`、`\\`）、行尾续行符 `\` + `\n`/`\r\n`。
+- 支持单引号、双引号、常用 ANSI-C `$'...'` 转义（含 `\xNN`、`\uNNNN`）和 `\` + LF/CRLF 续行；`curl.exe` 也识别引号外的 `^` 续行。不是完整的 cmd 或 PowerShell 解释器。
+- 支持短选项组合及紧贴取值（如 `-fsSLXPOST`、`-m2.5`）、`--选项=值` 和 `--`。先按选项语法取值，再决定能否映射到请求；即使不导入代理选项，`--noproxy '*'` 和 `--proxy https://proxy.example` 也不会占用目标地址。
+- 每次导入一条请求。多个 URL 取首个并提示；遇到 `--next`、缺失必需参数或无法表示的文件与内联数据混合时要求拆分或更正，不把不同请求的凭据和正文合并。
 - **Shell 构造拦截与告警**：
   - 检测到命令替换 `$(...)`、反引号 `` `...` ``、管道 `|`、多命令串联 `;` / `&&` / `||`、重定向 `>` / `<` 时，**绝不执行任何子命令**，并在 `Losses` 中记录 `curl-shell-construct-blocked` 诊断。
 
@@ -38,19 +40,28 @@
 
 | cURL 参数 | GoTo 映射行为 | 损失/脱敏规则 |
 |---|---|---|
-| `<URL>` / `--url <URL>` | 解析为基础 URL 与 `Query` 切片（保留重复键顺序） | 缺失 scheme 时默认补齐 `http://` 并记录提示 |
+| `<URL>` / `--url <URL>` | 解析为基础 URL 与 `Query` 切片（保留重复键顺序） | 缺失 scheme 时默认补齐 `http://` 并记录提示；URL 密码、按名称识别的敏感查询值转为 Secret 引用 |
+| `-m` / `--max-time` | 正数秒（支持小数）映射为请求超时 | `0` 不能关闭 GoTo 默认超时，显示提示；设备总超时仍有优先级 |
+| `--url-query` | 追加查询参数；`+` 前缀按已编码查询串处理 | `-G` 同时提供数据时使用 `-G` 数据 |
 | `-X` / `--request <METHOD>` | 映射为大写 HTTP Method | 若未显式指定且存在 `-d`/`-F`/`--json` 则推导为 `POST`；`-I`/`--head` 推导为 `HEAD`；`-G`/`--get` 强制 `GET` 并将 `-d` 转为 Query |
-| `-H` / `--header <K: V>` | 映射至 `Headers`（特殊处理 `Authorization`、`Cookie`、`Content-Type`） | `-H @filename` 拒绝读取宿主机任意文件并报告 `curl-header-file-unsupported`；敏感凭据值自动抽取为 `{{secret.<slot>}}` 并经 `Redactor` 脱敏 |
+| `-H` / `--header <K: V>` | 保留重复请求头；`K;` 发送空值，`K:` 禁用对应的可关闭自动头 | `-H @filename` 不读取本地文件；敏感凭据默认转为 Secret 引用 |
 | `-u` / `--user <user:pass>` | 映射为 `AuthConfig{Type: "basic", Username: user, Password: "{{secret.<slot>}}"}` | 原始密码注册至 `Redactor`，绝不明文落盘，记入 `SecretBindings` |
 | `-b` / `--cookie <data>` | 转为脱敏占位符或安全提示，不将真实会话 Cookie 明文固化入共享库 | 记录 `curl-cookie-scrubbed`（真实 Cookie 属于本地私有态） |
 | `-A` / `--user-agent <ua>` | 映射为 `User-Agent` 请求头 | 原样保留 |
 | `-e` / `--referer <url>` | 映射为 `Referer` 请求头 | 原样保留 |
 | `-d` / `--data` / `--data-raw` / `--data-ascii` / `--data-binary` | 根据 `Content-Type` 或结构映射为 `json`、`form-urlencoded` 或 `raw` Body | `-d @filepath` 不直接内联宿主机私密文件内容，转为 `local:<slot>` 逻辑槽位并记录绑定提醒 |
-| `--data-urlencode <expr>` | 映射至 `form-urlencoded`（支持 `name=val`、`=val`、`name@file` 槽位提示） | 保持键顺序 |
-| `--json <payload>` | 设置 `Body.Mode = "json"`，自动补齐 `Content-Type: application/json` 与 `Accept: application/json` | 原样保留 JSON 文本 |
-| `-F` / `--form <name=content>` | 设置 `Body.Mode = "multipart"`；`@file` / `<file` 转为 `kind: file` + `local:<slot>`（或项目内相对路径） | 支持 `;type=` 与 `;filename=` 修饰符；宿主机绝对路径脱敏为 `local:<slot>` |
+| `--data-urlencode <expr>` | 与 `-d` 按命令顺序组合，保留重复字段；不能无损映射为表单行时保留原始正文 | `name@file` 等需要读取并编码文件的形式请改为内联值 |
+| `--json <payload>` | 连续片段拼接，补齐未显式覆盖的 `Content-Type` 和 `Accept` | 合法 JSON 经过结构化编码，空白与键顺序可能变化；非法 JSON 保留为文本，`@file` 转为本地槽位 |
+| `-T` / `--upload-file` | 导入为文件请求体，默认 `PUT` | 需绑定本地文件并确认完整目标路径 |
+| `-F` / `--form` / `--form-string` | `-F` 的 `@file` / `<file` 转为本地文件槽位，识别 `;type=`、`;filename=` 和带引号的分号 | `--form-string` 保留字面量，不把 `@`、`<` 当文件指令 |
 | `--compressed` | 记录兼容说明（GoTo HTTP 传输层默认支持压缩协商） | 无损 |
-| `-k`/`--insecure`、`--proxy`、`--cert`、`--key`、`-L`/`--location`、`-o`/`--output` 等 | 不写入共享 Request 模型（TLS/代理策略属项目/设备安全策略，归属 B04/B05） | 逐项记录 `curl-flag-unsupported` 损失条目 |
+| `-k`/`--insecure`、`--noproxy`、`--proxy`、`--cert`、`--key`、`-L`/`--location`、`-o`/`--output` 等 | 不写入共享 Request 模型；发送时仍使用 GoTo 的网络设置 | 逐项记录 `curl-flag-unsupported` 损失条目 |
+
+### 2.3 桌面端导出与往返
+
+- 导入只打开未保存的调试标签；未指定鉴权时不继承当前项目的默认凭据。导出使用编辑器快照，与发送共享变量解析、API Key 位置、JSON 转义、表单编码和自动媒体类型。不会为预览刷新 OAuth 令牌或读取附件。
+- 默认生成本地可执行的 POSIX cURL，可能包含真实凭据。分享前勾选脱敏并检查正文；任意自由文本中的敏感内容无法全部自动识别。保存到文件时使用系统保存对话框和私有原子写入。
+- 导出保留显式超时，空正文与无正文分开处理；普通 multipart 文本使用 `--form-string`，边界由 curl 生成。请将 `<local:槽位>` 替换为本机路径；项目相对路径以 `.goto/` 为基准。
 
 ---
 

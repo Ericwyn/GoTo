@@ -3,10 +3,12 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +29,67 @@ func openCURLDraftForTest(t *testing.T, a *App, command string) *Tab {
 		t.Fatalf("draft not opened: %+v", tab)
 	}
 	return tab
+}
+
+func TestCURLDraftNoProxyExportReimportAndSend(t *testing.T) {
+	a, ps := openTestProject(t, "cURL round trip")
+	setInteropTestLanguage(t, a, langSimplifiedChinese)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || r.Method != "POST" || r.URL.Path != "/items" || r.URL.Query().Get("token") != "demo+value" ||
+			r.Header.Get("Content-Type") != "application/json" || string(body) != `{"limit":5,"pid":123}` {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	cmd := fmt.Sprintf(`curl -sS --max-time 10 --noproxy '*' \
+  '%s/items?token=demo%%2Bvalue' \
+  -H 'Content-Type: application/json' \
+  --data '{"pid":123,"limit":5}'`, server.URL)
+	for pass := range 2 {
+		tab := openCURLDraftForTest(t, a, cmd)
+		if tab.URL != server.URL+"/items" || tab.Method != "POST" || tab.Timeout != "10s" || len(a.undefinedFor(tab)) != 0 {
+			t.Fatalf("pass %d: incorrect draft %s %s timeout=%s", pass, tab.Method, tab.URL, tab.Timeout)
+		}
+		if pass == 0 && (len(tab.ImportNotes) != 1 || !strings.Contains(a.displayLossLine(tab.ImportNotes[0]), "代理设置")) {
+			t.Fatalf("missing proxy setting note: %+v", tab.ImportNotes)
+		}
+		req, plan, red, err := a.buildTrackedTabPlan(t.Context(), tab)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := a.executeTabPlan(t.Context(), tab, req, plan, red)
+		if err != nil || resp.Status != http.StatusNoContent {
+			t.Fatalf("pass %d: HTTP response %+v / %v", pass, resp, err)
+		}
+		st := a.Interop()
+		st.ExportOutputPath, st.ExportOverwrite = "previous-export.zip", true
+		a.OpenExportCURLForActiveRequest()
+		if st.ExportErr != "" || st.ExportOutputPath != "" || st.ExportOverwrite || !strings.Contains(st.ExportPreviewText, "demo%2Bvalue") {
+			t.Fatalf("unexpected export or stale file destination: %s", st.ExportErr)
+		}
+		st.ExportOutputPath = filepath.Join(t.TempDir(), "request.curl")
+		a.ExecuteExportToFile()
+		data, err := os.ReadFile(st.ExportOutputPath)
+		if err != nil || string(data) != st.ExportPreviewText+"\n" {
+			t.Fatalf("file differs from preview: %v / %s", err, st.ExportErr)
+		}
+		if fi, err := os.Stat(st.ExportOutputPath); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600) {
+			t.Fatalf("export file must be private: %v / %v", fi, err)
+		}
+		cmd = string(data)
+		st.ExportCURLRedact = true
+		a.RefreshExportPreview()
+		if st.ExportErr != "" || strings.Contains(st.ExportPreviewText, "demo") {
+			t.Fatalf("redacted query export: %s / %s", st.ExportErr, st.ExportPreviewText)
+		}
+		st.ExportOpen = false
+	}
+	if len(ps.project.Requests) != 0 || len(ps.tabs) != 2 {
+		t.Fatal("round trip must not create a project request or reuse the old draft")
+	}
 }
 
 func TestCURLDraftDebugThenSaveWithoutEarlyWrites(t *testing.T) {
