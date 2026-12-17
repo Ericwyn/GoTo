@@ -316,10 +316,10 @@ func TestAppearanceNativePreviews(t *testing.T) {
 				// settings viewport, then prove the zoom control still opens
 				// and resets via its real popup at every size and zoom.
 				opened := false
-				for attempt := 0; attempt < 16; attempt++ {
+				for attempt := 0; attempt < 40; attempt++ {
 					viewport, _ := tt.Find("settings-content-scroll")
 					zoom, ok := tt.Find(interfaceScaleLabel(scale))
-					if ok && zoom.X >= 0 && zoom.X+zoom.W <= float32(size[0]) && zoom.Y+zoom.H/2 >= viewport.Y && zoom.Y+zoom.H/2 < viewport.Y+viewport.H {
+					if ok && zoom.H > 0 && zoom.X >= 0 && zoom.X+zoom.W <= float32(size[0]) && zoom.Y+zoom.H/2 >= viewport.Y && zoom.Y+zoom.H/2 < viewport.Y+viewport.H {
 						_ = tt.Click(interfaceScaleLabel(scale))
 						if tt.HasText("1.1×") && tt.HasText("1.4×") {
 							opened = true

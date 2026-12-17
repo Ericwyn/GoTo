@@ -143,70 +143,52 @@ func (a *App) renderRequestTimeoutCard(c *ui.Context, t *ui.Theme, tab *Tab, st 
 		devTotal = st.netStore.DeviceSettings().Timeouts.TotalTimeout
 	}
 
-	ui.Column(c).Gap(6).Padding(8, 10).BorderWidth(1).BorderColor(p.Hairline).Radius(8).FillWidth().Children(func() {
-		ui.Text(c, nm.RequestTimeoutHeader).FontSize(13).FontWeight(700)
-		ui.Text(c, nm.RequestTimeoutScopeHint).FontSize(11).TextColor(p.Muted)
-
+	settingsGroup(c, p, nm.RequestTimeoutHeader, func() {
+		settingsNote(c, p, nm.RequestTimeoutScopeHint)
 		if tab == nil {
-			ui.Text(c, nm.TimeoutNoTabHint).FontSize(12).TextColor(p.Muted)
-		} else {
-			res := resolveRequestTimeout(tab.Timeout, devTotal)
-			ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, nm.TotalTimeoutLabel).FontSize(12).TextColor(p.Muted)
-				if ui.TextInput(c, &tab.Timeout).Width(120).Font("monospace").
-					Placeholder(nm.RequestTimeoutPlaceholder).Changed() {
-					tab.Dirty = true
-				}
-				ui.Box(c).Grow(1)
-			})
-			ui.Text(c, nm.RequestTimeoutUnitHint).FontSize(11).TextColor(p.Muted)
-			switch {
-			case res.ParseErr != nil:
-				ui.Text(c, fmt.Sprintf(nm.TimeoutInvalidFmt, res.ParseErr)).
-					FontSize(11).TextColor(t.Danger)
-			case res.NonPositive:
-				ui.Text(c, nm.TimeoutNonPositiveFmt).FontSize(11).TextColor(t.Danger)
-			default:
-				ui.Text(c, fmt.Sprintf(nm.TimeoutEffectiveFmt,
-					res.Effective.String(), timeoutSourceLabel(res.Origin, nm))).
-					FontSize(11).FontWeight(600).TextColor(p.Muted)
-			}
+			settingsNote(c, p, nm.TimeoutNoTabHint)
+			return
 		}
-		ui.Text(c, nm.TimeoutEntryHint).FontSize(11).TextColor(p.Faint)
+		if settingsInput(c, p, nm.TotalTimeoutLabel, &tab.Timeout, nm.RequestTimeoutPlaceholder).Changed() {
+			tab.Dirty = true
+		}
+		res := resolveRequestTimeout(tab.Timeout, devTotal)
+		switch {
+		case res.ParseErr != nil:
+			settingsNote(c, p, fmt.Sprintf(nm.TimeoutInvalidFmt, res.ParseErr)).TextColor(t.Danger)
+		case res.NonPositive:
+			settingsNote(c, p, nm.TimeoutNonPositiveFmt).TextColor(t.Danger)
+		default:
+			settingsNote(c, p, fmt.Sprintf(nm.TimeoutEffectiveFmt, res.Effective.String(), timeoutSourceLabel(res.Origin, nm))).TextColor(p.Text)
+		}
+		settingsNote(c, p, nm.RequestTimeoutUnitHint)
+		settingsNote(c, p, nm.TimeoutEntryHint)
 	})
 }
 
-// renderStageTimeoutCard keeps the three device-local phase timeouts separate
-// from the request-level overall timeout. These are machine-local limits saved
-// by NetworkStore; they are never written into the shared project request.
+// Stage timeouts belong to this device, not the active request.
 func (a *App) renderStageTimeoutCard(c *ui.Context, t *ui.Theme, st *projectNetworkState, nm *networkMessages) {
 	if st == nil || nm == nil {
 		return
 	}
 	p := uikit.PaletteFor(t)
-
-	ui.Column(c).Gap(6).Padding(8, 10).BorderWidth(1).BorderColor(p.Hairline).Radius(8).FillWidth().Children(func() {
-		ui.Text(c, nm.StageTimeoutsHeader).FontSize(12).FontWeight(600)
-		ui.Text(c, nm.StageTimeoutsNote).FontSize(11).TextColor(p.Muted)
-		ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).FillWidth().Children(func() {
-			ui.Text(c, nm.DialTimeoutLabel).FontSize(12).TextColor(p.Muted)
-			if ui.TextInput(c, &st.dialTimeoutDraft).Width(90).Font("monospace").Placeholder("10s").Changed() {
+	settingsGroup(c, p, nm.StageTimeoutsHeader, func() {
+		settingsNote(c, p, nm.StageTimeoutsNote)
+		for _, field := range []struct {
+			label    string
+			value    *string
+			fallback time.Duration
+		}{
+			{nm.DialTimeoutLabel, &st.dialTimeoutDraft, core.DefaultDialTimeout},
+			{nm.TLSTimeoutLabel, &st.tlsTimeoutDraft, core.DefaultTLSHandshakeTimeout},
+			{nm.TTFBTimeoutLabel, &st.ttfbTimeoutDraft, core.DefaultResponseHeaderTimeout},
+		} {
+			if settingsInput(c, p, field.label, field.value, field.fallback.String()).Changed() {
 				a.applyNetworkEdit(st, nm)
 			}
-			ui.Text(c, nm.TLSTimeoutLabel).FontSize(12).TextColor(p.Muted)
-			if ui.TextInput(c, &st.tlsTimeoutDraft).Width(90).Font("monospace").Placeholder("10s").Changed() {
-				a.applyNetworkEdit(st, nm)
-			}
-		})
-		ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).FillWidth().Children(func() {
-			ui.Text(c, nm.TTFBTimeoutLabel).FontSize(12).TextColor(p.Muted)
-			if ui.TextInput(c, &st.ttfbTimeoutDraft).Width(90).Font("monospace").Placeholder("30s").Changed() {
-				a.applyNetworkEdit(st, nm)
-			}
-			ui.Box(c).Grow(1)
-		})
+		}
 		if st.timeoutErr != "" {
-			ui.Text(c, st.timeoutErr).FontSize(11).TextColor(t.Danger)
+			settingsNote(c, p, st.timeoutErr).TextColor(t.Danger)
 		}
 	})
 }

@@ -54,35 +54,28 @@ func interfaceScaleChoices() []string {
 }
 
 func appearanceExtraSettings(c *ui.Context, p uikit.Palette, m *messages, cfg *configStore) {
-	settingsGroup(c, p, m.InterfaceScaleLabel, func() {
-		ui.Column(c).Gap(8).FillWidth().Children(func() {
-			choice := interfaceScaleLabel(cfg.interfaceScale())
-			if uikit.ActionCursor(uikit.Select(c, &choice, interfaceScaleChoices(), uikit.SameIcon(uikit.IconMonitor))).Width(150).Changed() {
-				for _, v := range interfaceScales {
-					if interfaceScaleLabel(v) == choice {
-						cfg.setInterfaceScale(v)
-						// Request a rebuild at the new logical size in this frame,
-						// rather than waiting for the next input event.
-						c.SetZoom(v)
-						break
-					}
-				}
+	choice := interfaceScaleLabel(cfg.interfaceScale())
+	if settingsSelect(c, p, m.InterfaceScaleLabel, &choice, interfaceScaleChoices(), uikit.SameIcon(uikit.IconMonitor)).Changed() {
+		for _, v := range interfaceScales {
+			if interfaceScaleLabel(v) == choice {
+				cfg.setInterfaceScale(v)
+				// Rebuild at the new logical size in this frame.
+				c.SetZoom(v)
+				break
 			}
-			ui.Text(c, m.InterfaceScaleHint).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted).FillWidth()
-		})
+		}
+	}
+	settingsNote(c, p, m.InterfaceScaleHint)
+	ui.Divider(c).Background(p.Hairline)
+	ui.Row(c).Gap(uikit.GapRelated).FillWidth().AlignItems(ui.Center).Children(func() {
+		enabled := cfg.separateTitleBar()
+		toggle := uikit.Switch(c, &enabled).Label(m.SeparateTitleBarToggle)
+		label := ui.Text(c, m.SeparateTitleBarToggle).FontSize(uikit.UIFontSize(c, uikit.TypeBody)).TextColor(p.Text).Grow(1).MinWidth(0)
+		if toggle.LabelledBy(label).Changed() {
+			cfg.setSeparateTitleBar(enabled)
+		}
 	})
-	settingsGroup(c, p, m.SeparateTitleBarLabel, func() {
-		ui.Column(c).Gap(8).FillWidth().Children(func() {
-			ui.Row(c).Gap(12).FillWidth().AlignItems(ui.Center).Children(func() {
-				enabled := cfg.separateTitleBar()
-				if uikit.Switch(c, &enabled).Label(m.SeparateTitleBarToggle).Changed() {
-					cfg.setSeparateTitleBar(enabled)
-				}
-				ui.Text(c, m.SeparateTitleBarToggle).FontSize(uikit.UIFontSize(c, 13)).TextColor(p.Text).Grow(1)
-			})
-			ui.Text(c, m.SeparateTitleBarHint).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted).FillWidth()
-		})
-	})
+	settingsNote(c, p, m.SeparateTitleBarHint)
 }
 
 // Invalidate, rather than rebuild windows: each keeps its buffers, selections

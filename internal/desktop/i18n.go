@@ -421,6 +421,8 @@ type messages struct {
 	WindowRestore          string
 	WindowClose            string
 	AppearanceLabel        string
+	ThemeLabel             string
+	InterfaceLanguageLabel string
 	AppearanceSystem       string
 	AppearanceLight        string
 	AppearanceDark         string
@@ -826,6 +828,8 @@ var messagesZh = messages{
 	WindowRestore:          "还原窗口",
 	WindowClose:            "关闭窗口",
 	AppearanceLabel:        "外观",
+	ThemeLabel:             "主题",
+	InterfaceLanguageLabel: "界面语言",
 	AppearanceSystem:       "跟随系统",
 	AppearanceLight:        "浅色",
 	AppearanceDark:         "深色",
@@ -1228,6 +1232,8 @@ var messagesEn = messages{
 	WindowRestore:          "Restore window",
 	WindowClose:            "Close window",
 	AppearanceLabel:        "Appearance",
+	ThemeLabel:             "Theme",
+	InterfaceLanguageLabel: "Interface language",
 	AppearanceSystem:       "System",
 	AppearanceLight:        "Light",
 	AppearanceDark:         "Dark",
@@ -1281,7 +1287,7 @@ var messagesEn = messages{
 	HistoryRetention30:      "30 days",
 	HistoryRetention90:      "90 days",
 	HistoryRetention365:     "365 days",
-	HistoryRetentionForever: "Until the record/byte limit removes it",
+	HistoryRetentionForever: "No time limit",
 	HistorySettingsNote:     "History is stored in the local config directory, never in the project or Git. Record and byte caps always apply.",
 	HistoryMaxRecordsLabel:  "Keep per project",
 	HistoryMaxRecordsFmt:    "%d requests",

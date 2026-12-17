@@ -202,41 +202,33 @@ func versionRow(c *ui.Context, p uikit.Palette, label, value string) {
 func settingsUpdateContent(c *ui.Context, p uikit.Palette, lang language, host window, up *updateController, setStatus func(string)) {
 	um := updateMessagesFor(lang)
 	if up == nil {
-		ui.Text(c, um.UnavailableNote).FontSize(12).TextColor(p.Muted)
+		settingsNote(c, p, um.UnavailableNote)
 		return
 	}
 
 	st := up.state.Load()
-	settingsGroup(c, p, um.AutomaticChecksLabel, func() {
-		ui.Column(c).Gap(8).Children(func() {
-			auto := st.AutoCheckEnabled()
-			if uikit.ActionCursor(ui.Checkbox(c, &auto, um.AutoCheckLabel)).Changed() {
-				up.setAutoCheck(auto)
-				if setStatus != nil {
-					setStatus(um.PreferencesSaved)
-				}
-			}
-			never := st.NeverNotify
-			if uikit.ActionCursor(ui.Checkbox(c, &never, um.NeverNotifyLabel)).Changed() {
-				up.setNeverNotify(never)
-				if setStatus != nil {
-					setStatus(um.PreferencesSaved)
-				}
-			}
-			ui.Text(c, um.AutoCheckNote).FontSize(11).TextColor(p.Faint)
-			ui.Text(c, um.NeverNotifyNote).FontSize(11).TextColor(p.Faint)
-		})
-	})
-
-	settingsGroup(c, p, um.ManualCheckLabel, func() {
-		ui.Column(c).Gap(8).Children(func() {
-			if uikit.ActionCursor(ui.Button(c, um.CheckNow)).Clicked() {
-				up.manualCheckFrom(host)
-				if setStatus != nil {
-					setStatus(um.CheckingNow)
-				}
-			}
-			ui.Text(c, um.LastCheckLabel+": "+up.lastStatusText(lang)).FontSize(11).TextColor(p.Muted)
-		})
-	})
+	auto := st.AutoCheckEnabled()
+	if settingsCheck(c, &auto, um.AutoCheckLabel, false).Changed() {
+		up.setAutoCheck(auto)
+		if setStatus != nil {
+			setStatus(um.PreferencesSaved)
+		}
+	}
+	settingsNote(c, p, um.AutoCheckNote).PaddingStart(24)
+	never := st.NeverNotify
+	if settingsCheck(c, &never, um.NeverNotifyLabel, false).Changed() {
+		up.setNeverNotify(never)
+		if setStatus != nil {
+			setStatus(um.PreferencesSaved)
+		}
+	}
+	settingsNote(c, p, um.NeverNotifyNote).PaddingStart(24)
+	ui.Divider(c).Background(p.Hairline)
+	if settingsAction(c, p, um.CheckNow, uikit.IconRetry).Clicked() {
+		up.manualCheckFrom(host)
+		if setStatus != nil {
+			setStatus(um.CheckingNow)
+		}
+	}
+	settingsNote(c, p, um.LastCheckLabel+": "+up.lastStatusText(lang))
 }

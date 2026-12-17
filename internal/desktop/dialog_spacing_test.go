@@ -142,15 +142,14 @@ func TestSettingsRoomierSheetAtActualZoom(t *testing.T) {
 					writeRGBA(t, tt.Image(), out, fmt.Sprintf("settings-dark%t-zoom%g.png", dark, tc.zoom))
 				}
 				// In the most constrained layout navigation scrolls too; prove
-				// the first real setting can still be reached and activated.
+				// the full zoom control is reachable even when labels stack.
 				if tc.zoom == 2 {
 					reached := false
-					for i := 0; i < 20; i++ {
-						r, ok := tt.Find("1×")
-						if ok && r.H > 0 && r.Y >= viewport.Y && r.Y+r.H <= viewport.Y+viewport.H {
-							if err := tt.Click("1×"); err != nil {
-								t.Fatal(err)
-							}
+					for i := 0; i < 48; i++ {
+						control, ok := tt.AccessByRole(ui.RoleMenuButton, m.msg().InterfaceScaleLabel)
+						r := control.Bounds
+						if ok && r.H >= 40*tc.zoom && r.Y >= viewport.Y && r.Y+r.H <= viewport.Y+viewport.H {
+							tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 							if !tt.HasText("2×") {
 								t.Fatal("zoom selector did not open after scrolling")
 							}

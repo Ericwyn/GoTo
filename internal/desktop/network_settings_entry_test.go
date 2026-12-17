@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/Ericwyn/goto/internal/core"
 )
 
 // The request editor no longer carries a timeout badge or a Settings tab:
@@ -111,16 +113,58 @@ func TestNetworkSettingsPaneStaysInsideContent(t *testing.T) {
 				t.Fatal("content pane missing")
 			}
 			nm := a.networkMsg()
-			for _, label := range []string{nm.RequireHTTPSCredsLabel, nm.EnforceTLSVerifyLabel,
-				nm.SNIServerNameLabel, nm.UseSystemCALabel, nm.SendJarCookiesLabel, nm.OpenCookieJarBtn, "allow"} {
-				r, ok := tt.Find(label)
-				if !ok {
-					t.Fatalf("%s %v: %q missing", lang, size, label)
+			// Scroll to each control: Find alone also matches clipped, zero-size labels.
+			reveal := func(role ui.Role, label string) ui.AccessInfo {
+				t.Helper()
+				for range 32 {
+					control, found := tt.AccessByRole(role, label)
+					r := control.Bounds
+					if found && r.H >= 24 {
+						if r.W <= 0 || r.X < pane.X+12 || r.X+r.W > pane.X+pane.W-28 {
+							t.Fatalf("%s %v: %q outside card: %+v pane=%+v", lang, size, label, r, pane)
+						}
+						return control
+					}
+					tt.Scroll(pane.X+pane.W/2, pane.Y+pane.H/2, 0, pane.H/2)
+					tt.Advance(time.Second)
 				}
-				if r.X+r.W > pane.X+pane.W+0.5 {
-					t.Errorf("%s %v: %q overflows the pane: %+v pane=%+v", lang, size, label, r, pane)
+				t.Fatalf("%s %v: %q unreachable", lang, size, label)
+				return ui.AccessInfo{}
+			}
+			first := reveal(ui.RoleTextField, nm.TotalTimeoutLabel).Bounds
+			for _, label := range []string{nm.DialTimeoutLabel, nm.TLSTimeoutLabel, nm.TTFBTimeoutLabel} {
+				r := reveal(ui.RoleTextField, label).Bounds
+				if r.X != first.X || r.W != first.W {
+					t.Fatalf("%q not aligned: %v vs %v", label, r, first)
 				}
 			}
+			for _, label := range []string{nm.RedirectFollowOpt, nm.RedirectNoneOpt, nm.RedirectSameOriginOpt} {
+				reveal(ui.RoleRadio, label)
+			}
+			reveal(ui.RoleTextField, nm.MaxRedirectsLabel)
+			reveal(ui.RoleCheckBox, nm.SendJarCookiesLabel)
+			reveal(ui.RoleButton, nm.OpenCookieJarBtn)
+			reveal(ui.RoleMenuButton, nm.ProxyModeLabel)
+			reveal(ui.RoleCheckBox, nm.UseSystemCALabel)
+			reveal(ui.RoleTextField, nm.SNIServerNameLabel)
+			choice := reveal(ui.RoleMenuButton, nm.ProdActionLabel)
+			if choice.Value != nm.ProdConfirmOpt {
+				t.Fatalf("unexpected production policy: %s", choice.Value)
+			}
+			r := choice.Bounds
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			if !tt.HasText(nm.ProdAllowOpt) {
+				t.Fatal("production menu did not open")
+			}
+			tt.Key(0, ui.KeyHome)
+			tt.Key(0, ui.KeyDown)
+			tt.Key(0, ui.KeyEnter)
+			tt.Advance(time.Second)
+			if got := projectNetStateFor(ps, a).netStore.DeviceSettings().DevicePolicy.ProductionAction; got != core.ActionAllowReadOnly {
+				t.Fatalf("selected production policy not saved: %s", got)
+			}
+			reveal(ui.RoleCheckBox, nm.EnforceTLSVerifyLabel)
+			reveal(ui.RoleCheckBox, nm.RequireHTTPSCredsLabel)
 		}
 	}
 }

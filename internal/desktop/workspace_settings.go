@@ -526,77 +526,66 @@ func delayChoices() []string {
 // sheet.
 func (s *workspacePrefsStore) settingsGroups(c *ui.Context, p uikit.Palette, m *messages, setStatus func(string)) {
 	settingsGroup(c, p, m.EditorSection, func() {
-		ui.Column(c).Gap(6).FillWidth().Children(func() {
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, m.FontSizeLabel).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted).Width(150)
-				cur := strconv.Itoa(s.fontSize())
-				if uikit.ActionCursor(uikit.Select(c, &cur, fontSizeChoices(), uikit.SameIcon(uikit.IconType))).Width(90).Changed() {
-					if n, err := strconv.Atoi(cur); err == nil {
-						s.setFontSize(n)
-						if setStatus != nil {
-							setStatus(translate(m.FontSizeStatus, n))
-						}
-					}
+		font := strconv.Itoa(s.fontSize())
+		if settingsSelect(c, p, m.FontSizeLabel, &font, fontSizeChoices(), uikit.SameIcon(uikit.IconType)).Changed() {
+			if n, err := strconv.Atoi(font); err == nil {
+				s.setFontSize(n)
+				if setStatus != nil {
+					setStatus(translate(m.FontSizeStatus, n))
 				}
-			})
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, m.TabSizeLabel).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted).Width(150)
-				cur := strconv.Itoa(s.tabSize())
-				if uikit.ActionCursor(uikit.Select(c, &cur, tabSizeChoices(), uikit.SameIcon(uikit.IconList))).Width(90).Changed() {
-					if n, err := strconv.Atoi(cur); err == nil {
-						s.setTabSize(n)
-					}
-				}
-			})
-			wrap := s.softWrap()
-			if uikit.ActionCursor(ui.Checkbox(c, &wrap, m.SoftWrapLabel)).Changed() {
-				s.setSoftWrap(wrap)
 			}
-			nums := s.lineNumbers()
-			if uikit.ActionCursor(ui.Checkbox(c, &nums, m.LineNumbersLabel)).Changed() {
-				s.setLineNumbers(nums)
+		}
+		indent := strconv.Itoa(s.tabSize())
+		if settingsSelect(c, p, m.TabSizeLabel, &indent, tabSizeChoices(), uikit.SameIcon(uikit.IconList)).Changed() {
+			if n, err := strconv.Atoi(indent); err == nil {
+				s.setTabSize(n)
 			}
-		})
+		}
+		wrap := s.softWrap()
+		if settingsCheck(c, &wrap, m.SoftWrapLabel, false).Changed() {
+			s.setSoftWrap(wrap)
+		}
+		nums := s.lineNumbers()
+		if settingsCheck(c, &nums, m.LineNumbersLabel, false).Changed() {
+			s.setLineNumbers(nums)
+		}
 	})
 
 	settingsGroup(c, p, m.AutoSaveSection, func() {
-		ui.Column(c).Gap(6).FillWidth().Children(func() {
-			on := s.autoSaveEnabled()
-			if uikit.ActionCursor(ui.Checkbox(c, &on, m.AutoSaveEnable)).Changed() {
-				s.setAutoSaveEnabled(on)
-				if setStatus != nil {
-					if on {
-						setStatus(translate(m.AutoSaveOnStatus, delaySecondsLabel(s.autoSaveDelay())))
-					} else {
-						setStatus(m.AutoSaveOffStatus)
-					}
+		on := s.autoSaveEnabled()
+		if settingsCheck(c, &on, m.AutoSaveEnable, false).Changed() {
+			s.setAutoSaveEnabled(on)
+			if setStatus != nil {
+				if on {
+					setStatus(translate(m.AutoSaveOnStatus, delaySecondsLabel(s.autoSaveDelay())))
+				} else {
+					setStatus(m.AutoSaveOffStatus)
 				}
 			}
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, m.AutoSaveDelayLabel).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted).Width(150)
-				cur := delaySecondsLabel(s.autoSaveDelay())
-				if uikit.ActionCursor(uikit.Select(c, &cur, delayChoices(), uikit.SameIcon(uikit.IconClock))).Width(90).Changed() {
-					if n, err := strconv.Atoi(cur); err == nil {
-						s.setAutoSaveDelaySeconds(n)
-					}
-				}
-			})
-			ui.Text(c, m.AutoSaveSafetyNote).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Faint)
-		})
+		}
+		delay := delaySecondsLabel(s.autoSaveDelay())
+		if settingsSelect(c, p, m.AutoSaveDelayLabel, &delay, delayChoices(), uikit.SameIcon(uikit.IconClock)).Changed() {
+			if n, err := strconv.Atoi(delay); err == nil {
+				s.setAutoSaveDelaySeconds(n)
+			}
+		}
+		settingsNote(c, p, m.AutoSaveSafetyNote)
 	})
 
 	settingsGroup(c, p, m.ShortcutsSection, func() {
-		ui.Column(c).Gap(4).FillWidth().Children(func() {
-			for _, def := range shortcutDefs(m) {
-				def := def
-				on := s.shortcutEnabled(def.ID)
-				label := fmt.Sprintf("%s  (%s)", def.Label, def.Keys)
-				if uikit.ActionCursor(ui.Checkbox(c, &on, label)).Changed() {
-					s.setShortcutEnabled(def.ID, on)
-				}
+		for _, def := range shortcutDefs(m) {
+			on := s.shortcutEnabled(def.ID)
+			row := settingsCheck(c, &on, def.Label, false).Label(fmt.Sprintf("%s  (%s)", def.Label, def.Keys))
+			row.Children(func() {
+				ui.Spacer(c)
+				ui.Text(c, def.Keys).FontSize(uikit.UIFontSize(c, uikit.TypeCaption)).TextColor(p.Muted).
+					Background(p.Sidebar).Padding(2, 6).Radius(4).Shrink(0)
+			})
+			if row.Changed() {
+				s.setShortcutEnabled(def.ID, on)
 			}
-			ui.Text(c, m.ShortcutsNote).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Faint)
-		})
+		}
+		settingsNote(c, p, m.ShortcutsNote)
 	})
 }
 

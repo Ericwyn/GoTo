@@ -199,18 +199,9 @@ func settingsBody(c *ui.Context, t *ui.Theme, cfg *configStore, prefs *workspace
 			uikit.DialogTitle(c, m.SettingsTitle).TextColor(p.Text).Shrink(0)
 		}
 
-		content := func() {
-			ui.Scroll(c).Grow(1).FillWidth().FillHeight().Label("settings-content-scroll").Children(func() {
-				uikit.TabContent(c, *selected, func(int) {
-					ui.Column(c).Gap(10).FillWidth().Padding(0, 16, 0, 2).Children(func() {
-						settingsCategoryContentWithExtras(c, p, m, settingsCategory(*selected), cfg, prefs, up, host, setStatus, extras)
-					})
-				})
-			})
-		}
 		categoryChoice := func() {
 			choice := titles[*selected]
-			if uikit.ActionCursor(uikit.Select(c, &choice, titles, nil)).FillWidth().Changed() {
+			if settingsMenu(c, &choice, titles, nil).Changed() {
 				for i, title := range titles {
 					if title == choice {
 						*selected = i
@@ -219,24 +210,34 @@ func settingsBody(c *ui.Context, t *ui.Theme, cfg *configStore, prefs *workspace
 				}
 			}
 		}
-		if compact && g.width < 420 {
-			// A fixed selector plus the title/Done row leaves almost no
-			// viewport at 2× on the minimum window. Scroll navigation with
-			// the form instead of making content escape the modal shell.
-			ui.Scroll(c).Grow(1).FillWidth().FillHeight().MinHeight(0).Label("settings-content-scroll").Children(func() {
-				ui.Column(c).FillWidth().Gap(10).Children(func() {
-					categoryChoice()
-					uikit.TabContent(c, *selected, func(int) {
-						settingsCategoryContentWithExtras(c, p, m, settingsCategory(*selected), cfg, prefs, up, host, setStatus, extras)
+		narrow := g.width < 420
+		// On the smallest windows a fixed selector would leave no usable
+		// viewport. Let it scroll with the form, but never scroll Done away.
+		scrollChoice := narrow && compact
+		content := func() {
+			scroll := ui.Scroll(c).Grow(1).MinWidth(0).MinHeight(0).FillHeight().FillWidth().Label("settings-content-scroll")
+			// Do not carry a long page's scroll position into a different category.
+			position := ui.Local(root, settingsCategory(*selected), func() ui.ScrollState { return ui.ScrollState{} })
+			scroll.TrackScroll(position).Children(func() {
+				ui.Column(c).Gap(uikit.GapFields).FillWidth().Padding(0, 16, 4, 2).Children(func() {
+					if scrollChoice {
+						categoryChoice()
+					}
+					uikit.TabContent(c, *selected, func(index int) {
+						ui.Column(c).Key(index).Gap(uikit.GapFields).FillWidth().Children(func() {
+							settingsCategoryContentWithExtras(c, p, m, settingsCategory(index), cfg, prefs, up, host, setStatus, extras)
+						})
 					})
 				})
 			})
-		} else if g.width < 420 {
-			// A narrow viewport cannot fit the category rail alongside a form.
-			categoryChoice()
+		}
+		if narrow {
+			if !scrollChoice {
+				categoryChoice()
+			}
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Clip().Children(content)
 		} else {
-			ui.Row(c).Gap(12).FillWidth().Grow(1).Clip().Children(func() {
+			ui.Row(c).Gap(uikit.GapFields).FillWidth().Grow(1).MinHeight(0).Clip().Children(func() {
 				settingsCategoryRail(c, p, titles, selected, g.leftW)
 				content()
 			})
@@ -262,8 +263,8 @@ func settingsCategoryRail(c *ui.Context, p uikit.Palette, titles []string, selec
 			ui.Column(c).Gap(2).FillWidth().Children(func() {
 				for i, title := range titles {
 					i := i
-					row := uikit.ActionCursor(ui.ButtonBase(c).FillWidth().Height(30).Radius(7).
-						AlignItems(ui.Center).Padding(0, 8).Gap(7))
+					row := uikit.ActionCursor(ui.ButtonBase(c).FillWidth().MinHeight(30).Radius(7).
+						AlignItems(ui.Center).Padding(5, 8).Gap(7))
 					row.Label(title)
 					bg := ui.Transparent
 					textColor := p.Text
@@ -285,7 +286,7 @@ func settingsCategoryRail(c *ui.Context, p uikit.Palette, titles []string, selec
 						if ic := settingsCategoryIcon(settingsCategory(i)); ic != nil {
 							ui.Icon(c, ic).FontSize(14).TextColor(iconColor).Shrink(0)
 						}
-						ui.Text(c, title).FontSize(uikit.UIFontSize(c, 13)).TextColor(textColor).SingleLine().Grow(1)
+						ui.Text(c, title).FontSize(uikit.UIFontSize(c, 13)).TextColor(textColor).Grow(1).MinWidth(0)
 					})
 					if row.Clicked() {
 						*selected = i
@@ -315,26 +316,25 @@ func settingsCategoryContentWithExtras(c *ui.Context, p uikit.Palette, m *messag
 	case settingsCategoryAppearance:
 		settingsGroup(c, p, m.AppearanceLabel, func() {
 			choice := appearanceDisplay(m, cfg.appearance())
-			if uikit.ActionCursor(uikit.Select(c, &choice, appearanceChoices(m), uikit.IconMap(map[string]*ui.SVG{
+			if settingsSelect(c, p, m.ThemeLabel, &choice, appearanceChoices(m), uikit.IconMap(map[string]*ui.SVG{
 				m.AppearanceSystem: uikit.IconMonitor,
 				m.AppearanceLight:  uikit.IconSun,
 				m.AppearanceDark:   uikit.IconMoon,
-			}))).Width(150).Changed() {
+			})).Changed() {
 				cfg.setAppearance(appearanceCanonical(m, choice))
 				if setStatus != nil {
 					setStatus(translate(m.AppearanceStatus, appearanceDisplay(m, cfg.appearance())))
 				}
 			}
+			appearanceExtraSettings(c, p, m, cfg)
 		})
-
-		appearanceExtraSettings(c, p, m, cfg)
 
 		fontSettingsGroup(c, p, cfg, setStatus)
 
 	case settingsCategoryLanguage:
 		settingsGroup(c, p, m.LanguageLabel, func() {
 			choice := languageLabel(cfg.language())
-			if uikit.ActionCursor(uikit.Select(c, &choice, []string{languageLabelChinese, languageLabelEnglish}, uikit.SameIcon(uikit.IconGlobe))).Width(150).Changed() {
+			if settingsSelect(c, p, m.InterfaceLanguageLabel, &choice, []string{languageLabelChinese, languageLabelEnglish}, uikit.SameIcon(uikit.IconGlobe)).Changed() {
 				cfg.setLanguage(languageFromLabel(choice))
 				if setStatus != nil {
 					langMsgs := messagesFor(cfg.language())
@@ -346,7 +346,7 @@ func settingsCategoryContentWithExtras(c *ui.Context, p uikit.Palette, m *messag
 	case settingsCategoryStartup:
 		settingsGroup(c, p, m.StartupLabel, func() {
 			restore := cfg.restoreLastEnabled()
-			if uikit.ActionCursor(ui.Checkbox(c, &restore, m.RestoreLast)).Changed() {
+			if settingsCheck(c, &restore, m.RestoreLast, false).Changed() {
 				cfg.setRestoreLast(restore)
 				if setStatus != nil {
 					if restore {
@@ -357,12 +357,13 @@ func settingsCategoryContentWithExtras(c *ui.Context, p uikit.Palette, m *messag
 				}
 			}
 			tabs := cfg.restoreTabsEnabled()
-			if uikit.ActionCursor(ui.Checkbox(c, &tabs, m.RestoreTabs)).Changed() {
+			if settingsCheck(c, &tabs, m.RestoreTabs, false).Changed() {
 				cfg.setRestoreTabs(tabs)
 			}
-			ui.Text(c, m.RestoreTabsNote).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Muted)
+			settingsNote(c, p, m.RestoreTabsNote).PaddingStart(24)
+			ui.Divider(c).Background(p.Hairline)
 			quit := cfg.quitOnProjectCloseEnabled()
-			if uikit.ActionCursor(ui.Checkbox(c, &quit, m.QuitOnProjectClose)).Changed() {
+			if settingsCheck(c, &quit, m.QuitOnProjectClose, false).Changed() {
 				cfg.setQuitOnProjectClose(quit)
 				if setStatus != nil {
 					if quit {
@@ -379,7 +380,7 @@ func settingsCategoryContentWithExtras(c *ui.Context, p uikit.Palette, m *messag
 			extras.network()
 		} else {
 			settingsGroup(c, p, settingsCategoryTitles(cfg.language())[settingsCategoryNetwork], func() {
-				ui.Text(c, m.NetworkNeedsProject).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
+				settingsNote(c, p, m.NetworkNeedsProject)
 			})
 		}
 
@@ -395,64 +396,57 @@ func settingsCategoryContentWithExtras(c *ui.Context, p uikit.Palette, m *messag
 
 	case settingsCategoryHistory:
 		settingsGroup(c, p, m.HistorySettingsLabel, func() {
-			ui.Column(c).Gap(8).Children(func() {
-				full := cfg.historyFullCapture()
-				snap := cfg.historySaveSnapshots()
-				snapCB := uikit.ActionCursor(ui.Checkbox(c, &snap, m.HistorySaveSnapshots).Disabled(full))
-				if !full && snapCB.Changed() {
-					cfg.setHistorySaveSnapshots(snap)
-					if !snap {
-						// Bodies cannot be captured when snapshots are off.
-						cfg.setHistorySaveBodies(false)
+			full := cfg.historyFullCapture()
+			snap := cfg.historySaveSnapshots()
+			snapCB := settingsCheck(c, &snap, m.HistorySaveSnapshots, full)
+			if !full && snapCB.Changed() {
+				cfg.setHistorySaveSnapshots(snap)
+				if !snap {
+					// Bodies cannot be captured when snapshots are off.
+					cfg.setHistorySaveBodies(false)
+				}
+			}
+			bodies := cfg.historySaveBodies()
+			cb := settingsCheck(c, &bodies, m.HistorySaveBodies, full || !snap)
+			if !full && snap && cb.Changed() {
+				cfg.setHistorySaveBodies(bodies)
+			}
+			if settingsCheck(c, &full, m.HistoryFullCapture, false).Changed() {
+				cfg.setHistoryFullCapture(full)
+				if setStatus != nil {
+					if full {
+						setStatus(m.HistoryFullCaptureOn)
+					} else {
+						setStatus(m.HistoryFullCaptureOff)
 					}
 				}
-				bodies := cfg.historySaveBodies()
-				cb := uikit.ActionCursor(ui.Checkbox(c, &bodies, m.HistorySaveBodies).Disabled(full || !snap))
-				if !full && snap && cb.Changed() {
-					cfg.setHistorySaveBodies(bodies)
+			}
+			if full {
+				settingsNote(c, p, m.HistoryFullCaptureNote).TextColor(p.Warning)
+			}
+			ui.Divider(c).Background(p.Hairline)
+			counts := historyMaxRecordChoices()
+			labels := make([]string, len(counts))
+			choice := ""
+			for i, n := range counts {
+				labels[i] = translate(m.HistoryMaxRecordsFmt, n)
+				if n == cfg.historyMaxRecords() {
+					choice = labels[i]
 				}
-				if uikit.ActionCursor(ui.Checkbox(c, &full, m.HistoryFullCapture)).Changed() {
-					cfg.setHistoryFullCapture(full)
-					if setStatus != nil {
-						if full {
-							setStatus(m.HistoryFullCaptureOn)
-						} else {
-							setStatus(m.HistoryFullCaptureOff)
-						}
+			}
+			if settingsSelect(c, p, m.HistoryMaxRecordsLabel, &choice, labels, uikit.SameIcon(uikit.IconClock)).Changed() {
+				for i, l := range labels {
+					if l == choice {
+						cfg.setHistoryMaxRecords(counts[i])
 					}
 				}
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, m.HistoryMaxRecordsLabel).Grow(1).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted).SingleLine()
-					counts := historyMaxRecordChoices()
-					labels := make([]string, len(counts))
-					choice := ""
-					for i, n := range counts {
-						labels[i] = translate(m.HistoryMaxRecordsFmt, n)
-						if n == cfg.historyMaxRecords() {
-							choice = labels[i]
-						}
-					}
-					if uikit.ActionCursor(uikit.Select(c, &choice, labels, uikit.SameIcon(uikit.IconClock))).Width(150).Label("history-max-records").Changed() {
-						for i, l := range labels {
-							if l == choice {
-								cfg.setHistoryMaxRecords(counts[i])
-							}
-						}
-					}
-				})
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, m.HistoryRetentionLabel).Grow(1).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted).SingleLine()
-					choices := historyRetentionChoices(m)
-					choice := historyRetentionLabel(m, cfg.historyRetentionDays())
-					if uikit.ActionCursor(uikit.Select(c, &choice, choices, uikit.SameIcon(uikit.IconClock))).Width(150).Changed() {
-						cfg.setHistoryRetentionDays(historyRetentionValue(choices, choice))
-					}
-				})
-				if full {
-					ui.Text(c, m.HistoryFullCaptureNote).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Muted)
-				}
-				ui.Text(c, m.HistorySettingsNote).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Faint)
-			})
+			}
+			choices := historyRetentionChoices(m)
+			retention := historyRetentionLabel(m, cfg.historyRetentionDays())
+			if settingsSelect(c, p, m.HistoryRetentionLabel, &retention, choices, uikit.SameIcon(uikit.IconClock)).Changed() {
+				cfg.setHistoryRetentionDays(historyRetentionValue(choices, retention))
+			}
+			settingsNote(c, p, m.HistorySettingsNote)
 		})
 
 	case settingsCategoryAbout:
@@ -471,53 +465,44 @@ func settingsAbout(c *ui.Context, p uikit.Palette, m *messages, cfg *configStore
 	if up != nil {
 		version = up.versionLabel(lang)
 	}
-	body := ui.Column(c).Gap(10).FillWidth()
-	licenseOpen := ui.Local(body, "about-license-open", func() bool { return false })
-	body.Children(func() {
-		ui.Text(c, titles[int(settingsCategoryAbout)]).FontSize(uikit.UIFontSize(c, 12)).FontWeight(600).TextColor(p.Muted).LetterSpacing(0)
-		ui.Box(c).Radius(12).BorderWidth(1).BorderColor(p.Hairline).Background(p.Sidebar).Padding(4, 12).FillWidth().Children(func() {
-			ui.Column(c).Gap(2).FillWidth().Children(func() {
-				infoRow := func(k, v string, link string) {
-					ui.Row(c).Gap(10).AlignItems(ui.Center).FillWidth().Children(func() {
-						ui.Text(c, k).Width(96).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted).SingleLine().Shrink(0)
-						if link != "" {
-							ui.Link(c, v, link).FontSize(uikit.UIFontSize(c, 12)).SingleLine().Grow(1).Tooltip(link)
-							return
-						}
-						ui.Text(c, v).FontSize(uikit.UIFontSize(c, 12)).SingleLine().Grow(1).TextColor(p.Text)
-					})
+	settingsGroup(c, p, titles[settingsCategoryAbout], func() {
+		infoRow := func(label, value, link string) {
+			settingsRow(c, p, label, func(caption ui.Element) {
+				caption.TextColor(p.Muted)
+				if link != "" {
+					ui.Link(c, value, link).FontSize(uikit.UIFontSize(c, uikit.TypeBody)).FillWidth().Tooltip(link)
+				} else {
+					ui.Text(c, value).FontSize(uikit.UIFontSize(c, uikit.TypeBody)).FillWidth().TextColor(p.Text).Selectable()
 				}
-				infoRow(m.VersionLabel, version, "")
-				infoRow(at.Developer, aboutDeveloperName, "")
-				infoRow(at.Contact, aboutContactEmail, "mailto:"+aboutContactEmail)
-				infoRow(at.Project, aboutProjectURL, aboutProjectURL)
-				infoRow(at.Upstream, "GoRequest · Flyinsky2004", aboutUpstreamURL)
-				infoRow(m.PlatformLabel, runtime.GOOS+"/"+runtime.GOARCH, "")
-				infoRow(m.GoLabel, runtime.Version(), "")
-				infoRow(m.ConfigFileLabel, configLocation(m, cfg), "")
-				infoRow(m.RecentProjectsLabel, fmt.Sprintf("%d", len(cfg.recent())), "")
 			})
-		})
-		ui.Text(c, at.Attribution).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-		ui.Text(c, at.Warranty).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-		ui.Link(c, at.Source, correspondingSourceURL()).FontSize(uikit.UIFontSize(c, 12))
-		ui.Collapsible(c, at.License, licenseOpen, func() {
-			ui.Text(c, legal.Notice).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Text)
-			ui.Text(c, legal.License).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Text)
-		})
-
-		ui.Text(c, at.Updates).FontSize(uikit.UIFontSize(c, 12)).FontWeight(600).TextColor(p.Muted).LetterSpacing(0)
-		settingsUpdateContent(c, p, lang, host, up, setStatus)
+		}
+		infoRow(m.VersionLabel, version, "")
+		infoRow(at.Developer, aboutDeveloperName, "")
+		infoRow(at.Contact, aboutContactEmail, "mailto:"+aboutContactEmail)
+		infoRow(at.Project, aboutProjectURL, aboutProjectURL)
+		infoRow(at.Upstream, "GoRequest · Flyinsky2004", aboutUpstreamURL)
+		infoRow(m.PlatformLabel, runtime.GOOS+"/"+runtime.GOARCH, "")
+		infoRow(m.GoLabel, runtime.Version(), "")
+		infoRow(m.ConfigFileLabel, configLocation(m, cfg), "")
+		infoRow(m.RecentProjectsLabel, fmt.Sprintf("%d", len(cfg.recent())), "")
 	})
-}
-
-// settingsGroup draws one macOS-style settings group: a 12/600 muted title over
-// a card face (radius 12, hairline edge) holding the row's control.
-func settingsGroup(c *ui.Context, p uikit.Palette, title string, body func()) {
-	ui.Column(c).Gap(4).Children(func() {
-		ui.Text(c, title).FontSize(uikit.UIFontSize(c, 12)).FontWeight(600).TextColor(p.Muted).LetterSpacing(0)
-		ui.Box(c).Radius(12).BorderWidth(1).BorderColor(p.Hairline).Background(p.Sidebar).
-			Padding(8, 12).FillWidth().Children(body)
+	settingsGroup(c, p, "", func() {
+		settingsNote(c, p, at.Attribution)
+		settingsNote(c, p, at.Warranty)
+		link := ui.Link(c, at.Source, correspondingSourceURL()).FontSize(uikit.UIFontSize(c, uikit.TypeBody))
+		licenseOpen := ui.Local(link, "about-license-open", func() bool { return false })
+		disclosure := ui.CollapsibleBase(c, licenseOpen)
+		uikit.ActionCursor(disclosure.Trigger).FillWidth().Gap(6).MinHeight(28).Label(at.License).Children(func() {
+			ui.Icon(c, uikit.IconChevron).FontSize(14).Rotate(90*disclosure.Progress() - 90).TextColor(p.Muted).Shrink(0)
+			ui.Text(c, at.License).FontSize(uikit.UIFontSize(c, uikit.TypeBody)).TextColor(p.Text).Grow(1).MinWidth(0)
+		})
+		disclosure.Panel(func() {
+			settingsNote(c, p, legal.Notice).TextColor(p.Text)
+			settingsNote(c, p, legal.License).TextColor(p.Text)
+		})
+	})
+	settingsGroup(c, p, at.Updates, func() {
+		settingsUpdateContent(c, p, lang, host, up, setStatus)
 	})
 }
 

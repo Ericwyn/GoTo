@@ -96,21 +96,29 @@ type networkMessages struct {
 	SendJarCookiesLabel       string
 	ProxyHeader               string
 	ProxyModeLabel            string
-	ProxyURLPlaceholder       string
-	NoProxyPlaceholder        string
-	ProxyUserPlaceholder      string
-	ProxyPassPlaceholder      string
-	ProxySecretPlaceholder    string
+	ProxySystemOpt            string
+	ProxyNoneOpt              string
+	ProxyURLLabel             string
+	NoProxyLabel              string
+	ProxyUserLabel            string
+	ProxyPassLabel            string
+	ProxySecretLabel          string
 	TLSHeader                 string
 	UseSystemCALabel          string
 	CustomCASlotLabel         string
 	ClientCertSlotLabel       string
 	ClientKeySlotLabel        string
 	LocalPathPlaceholder      string
+	LocalPathLabel            string
 	SNIServerNameLabel        string
 	MTLSKeyLocalOnlyNote      string
 	TargetPolicyHeader        string
 	ProdActionLabel           string
+	ProdConfirmOpt            string
+	ProdReadOnlyOpt           string
+	ProdDenyOpt               string
+	ProdAllowOpt              string
+	HostListHint              string
 	DeniedHostsLabel          string
 	AllowedHostsLabel         string
 	EnforceTLSVerifyLabel     string
@@ -181,16 +189,16 @@ var networkMessagesZh = networkMessages{
 	HideSecret:              "隐藏",
 
 	StageTimeoutsHeader: "阶段超时（均可随时取消）",
-	DialTimeoutLabel:    "连接/握手拨号超时 (Dial)",
+	DialTimeoutLabel:    "连接超时（Dial）",
 	TLSTimeoutLabel:     "TLS 握手超时",
-	TTFBTimeoutLabel:    "首字节响应头超时 (TTFB)",
+	TTFBTimeoutLabel:    "首字节超时（TTFB）",
 	TotalTimeoutLabel:   "请求总超时",
 
-	RequestTimeoutHeader:      "请求超时（本机保存，随请求文件共享）",
-	RequestTimeoutScopeHint:   "这是本次请求从发起到收到完整响应的总时限；留空或无效时由下方“当前生效”说明列出实际值与来源。",
-	RequestTimeoutPlaceholder: "例如 10s、2.5s、500ms、1m30s",
-	RequestTimeoutUnitHint:    "单位用 Go 时长写法：ns、us（µs）、ms、s、m、h，可组合，例如 1m30s；不能用纯数字或 10 秒。留空 = 继承默认 10s。",
-	TimeoutEntryHint:          "保存请求后此项写入项目里的该请求文件；下方“阶段超时”只保存在本机设备，不随项目共享。",
+	RequestTimeoutHeader:      "当前请求",
+	RequestTimeoutScopeHint:   "从发送请求到接收完整响应的总时限。",
+	RequestTimeoutPlaceholder: "例如 10s",
+	RequestTimeoutUnitHint:    "需带单位，例如 500ms、2.5s 或 1m30s。留空使用默认值 10s。",
+	TimeoutEntryHint:          "保存请求时，总超时会写入项目中的请求文件。",
 	TimeoutEffectiveFmt:       "当前生效：%s（来源：%s）",
 	TimeoutSourceRequest:      "本请求设置",
 	TimeoutSourceDefault:      "内置默认（请求未设置）",
@@ -198,37 +206,45 @@ var networkMessagesZh = networkMessages{
 	TimeoutNoTabHint:          "先打开一个请求标签页，再打开设置里的「网络与证书」，即可设置该请求的总超时。",
 	TimeoutInvalidFmt:         "输入无效：%s；请改成如 10s、500ms。修正并保存前不会按新值发送。",
 	TimeoutNonPositiveFmt:     "超时必须为正数；0 或负数会被忽略并回退到内置默认 10s。",
-	StageTimeoutsNote:         "以下拨号 / TLS / 首字节阶段时限只保存在本机设备配置（network.json），作用于这台机器上的全部请求，不写入项目请求文件；与上方的“请求总超时”互不相同。",
+	StageTimeoutsNote:         "各阶段独立计时，保存在本机 network.json 中，不随请求共享。",
 	NetworkDraftsInvalidFmt:   "本机阶段超时未保存：%s。已保留上一份有效设置；请修正后重试。",
-	RedirectHeader:            "重定向与会话 Cookie 策略",
+	RedirectHeader:            "重定向与 Cookie",
 	RedirectModeLabel:         "重定向策略",
-	RedirectFollowOpt:         "跟随重定向 (跨源自动剥离凭据)",
-	RedirectNoneOpt:           "不跟随 (直接返回 3xx)",
-	RedirectSameOriginOpt:     "仅同源重定向",
+	RedirectFollowOpt:         "跟随重定向，跨源时移除凭据",
+	RedirectNoneOpt:           "不跟随，直接返回 3xx 响应",
+	RedirectSameOriginOpt:     "只跟随同源重定向",
 	MaxRedirectsLabel:         "最大重定向跳数",
 	SendJarCookiesLabel:       "启用项目隔离 Cookie 罐自动收发",
-	ProxyHeader:               "HTTP / SOCKS5 代理（本机凭据）",
+	ProxyHeader:               "代理",
 	ProxyModeLabel:            "代理模式",
-	ProxyURLPlaceholder:       "代理地址 (如 http://127.0.0.1:8080 或 socks5://127.0.0.1:1080)",
-	NoProxyPlaceholder:        "免代理列表 (如 localhost, 127.0.0.1, .internal)",
-	ProxyUserPlaceholder:      "代理用户名 (本机)",
-	ProxyPassPlaceholder:      "会话代理密码 (不落盘)",
-	ProxySecretPlaceholder:    "或绑定钥匙串秘密名 (如 proxy_pass)",
-	TLSHeader:                 "TLS 证书校验、自定义 CA 与 mTLS（本机文件映射）",
-	UseSystemCALabel:          "信任操作系统根证书池 (System CA)",
-	CustomCASlotLabel:         "自定义 CA 槽位 (local:<slot>)",
-	ClientCertSlotLabel:       "mTLS 客户端证书槽位 (local:<slot>)",
-	ClientKeySlotLabel:        "mTLS 客户端私钥槽位 (仅限本机 local:<slot>)",
-	LocalPathPlaceholder:      "本机绝对路径 (仅存于当前设备，不写入项目)",
-	SNIServerNameLabel:        "TLS SNI ServerName 覆盖",
-	MTLSKeyLocalOnlyNote:      "安全边界：mTLS 私钥与代理密码仅引用本机配置，禁止从共享项目文件加载私钥，默认严格启用 TLS 校验。",
-	TargetPolicyHeader:        "本机目标与生产环境防护策略 (B05 策略端口)",
-	ProdActionLabel:           "生产目标动作",
-	DeniedHostsLabel:          "禁止访问域名列表 (逗号分隔，支持 *.example.com)",
-	AllowedHostsLabel:         "允许访问域名白名单 (留空为不限)",
-	EnforceTLSVerifyLabel:     "强制 TLS 证书校验（禁止请求跳过证书验证）",
-	RequireHTTPSCredsLabel:    "非回环地址携带凭据时要求 HTTPS",
-	NetworkSaveHint:           "修改后立即生效并保存在本机，对这台机器上的所有项目生效；证书路径按项目绑定。",
+	ProxySystemOpt:            "系统代理",
+	ProxyNoneOpt:              "直连",
+	ProxyURLLabel:             "代理地址",
+	NoProxyLabel:              "不使用代理的地址",
+	ProxyUserLabel:            "代理用户名",
+	ProxyPassLabel:            "密码（仅本次会话）",
+	ProxySecretLabel:          "或使用钥匙串密钥名",
+	TLSHeader:                 "TLS 与客户端证书",
+	UseSystemCALabel:          "信任系统根证书",
+	CustomCASlotLabel:         "自定义 CA 槽位",
+	ClientCertSlotLabel:       "客户端证书槽位",
+	ClientKeySlotLabel:        "客户端私钥槽位",
+	LocalPathPlaceholder:      "输入绝对路径",
+	LocalPathLabel:            "本机路径",
+	SNIServerNameLabel:        "服务器名称（SNI）",
+	MTLSKeyLocalOnlyNote:      "证书和私钥通过 local:<slot> 绑定到本机文件。私钥不能从共享项目加载。",
+	TargetPolicyHeader:        "目标与生产环境保护",
+	ProdActionLabel:           "访问生产环境时",
+	ProdConfirmOpt:            "写入前确认",
+	ProdReadOnlyOpt:           "只读",
+	ProdDenyOpt:               "全部拒绝",
+	ProdAllowOpt:              "全部允许",
+	HostListHint:              "用逗号分隔域名，支持 *.example.com。允许列表留空时，仅排除禁止访问的域名。",
+	DeniedHostsLabel:          "禁止访问的域名",
+	AllowedHostsLabel:         "允许访问的域名",
+	EnforceTLSVerifyLabel:     "强制校验 TLS 证书，不允许请求跳过校验",
+	RequireHTTPSCredsLabel:    "向非回环地址发送凭据时要求 HTTPS",
+	NetworkSaveHint:           "以下设置在本机生效，不写入项目。证书路径按项目绑定。",
 
 	TraceSummaryHeader:    "传输大小与连接摘要",
 	TraceTransferSize:     "网络传输字节 (Wire)",
@@ -293,16 +309,16 @@ var networkMessagesEn = networkMessages{
 	HideSecret:              "Hide",
 
 	StageTimeoutsHeader: "Stage Timeouts (Cancellable)",
-	DialTimeoutLabel:    "Connect / Dial Timeout",
-	TLSTimeoutLabel:     "TLS Handshake Timeout",
-	TTFBTimeoutLabel:    "Response Header Timeout (TTFB)",
+	DialTimeoutLabel:    "Connect timeout (Dial)",
+	TLSTimeoutLabel:     "TLS handshake timeout",
+	TTFBTimeoutLabel:    "First byte timeout (TTFB)",
 	TotalTimeoutLabel:   "Overall Request Timeout",
 
-	RequestTimeoutHeader:      "Request Timeout (saved with this request, shared in the project)",
-	RequestTimeoutScopeHint:   "Total deadline from sending this request until the full response is read. Leave blank or invalid — the effective value and its source are shown below.",
-	RequestTimeoutPlaceholder: "e.g. 10s, 2.5s, 500ms, 1m30s",
-	RequestTimeoutUnitHint:    "Use Go duration units: ns, us, ms, s, m, h; combine them, e.g. 1m30s. Bare numbers or '10 seconds' are not valid. Blank = inherit the 10s default.",
-	TimeoutEntryHint:          "Saving the request writes this value to that request's project file; the Stage Timeouts below stay machine-local and are never shared in the project.",
+	RequestTimeoutHeader:      "Current request",
+	RequestTimeoutScopeHint:   "Time from sending the request to receiving the full response.",
+	RequestTimeoutPlaceholder: "e.g. 10s",
+	RequestTimeoutUnitHint:    "Include units, e.g. 500ms, 2.5s or 1m30s. Leave blank for the 10s default.",
+	TimeoutEntryHint:          "Saving the request writes this timeout to its project file.",
 	TimeoutEffectiveFmt:       "In effect now: %s (source: %s)",
 	TimeoutSourceRequest:      "this request",
 	TimeoutSourceDefault:      "built-in default (request has none)",
@@ -310,37 +326,45 @@ var networkMessagesEn = networkMessages{
 	TimeoutNoTabHint:          "Open a request tab, then Settings > Network & TLS, to set that request's overall timeout.",
 	TimeoutInvalidFmt:         "Invalid value: %s; use e.g. 10s or 500ms. The new value is not used until you fix and save it.",
 	TimeoutNonPositiveFmt:     "Timeout must be positive; 0 or a negative value is ignored and falls back to the 10s default.",
-	StageTimeoutsNote:         "These Dial / TLS / first-byte phase limits are stored only in this machine's device config (network.json). They apply to every request on this device and are never written into project request files; they are separate from the Request Timeout above.",
+	StageTimeoutsNote:         "These independent limits are saved in network.json on this device, not in the request.",
 	NetworkDraftsInvalidFmt:   "Device stage timeouts not saved: %s. The last valid settings remain in effect; fix the value and retry.",
-	RedirectHeader:            "Redirects & Cookie Jar Policy",
+	RedirectHeader:            "Redirects and cookies",
 	RedirectModeLabel:         "Redirect Policy",
-	RedirectFollowOpt:         "Follow Redirects (strip cross-origin credentials)",
-	RedirectNoneOpt:           "Do Not Follow (return 3xx directly)",
-	RedirectSameOriginOpt:     "Same-Origin Redirects Only",
+	RedirectFollowOpt:         "Follow redirects and remove credentials across origins",
+	RedirectNoneOpt:           "Do not follow; return the 3xx response",
+	RedirectSameOriginOpt:     "Follow same-origin redirects only",
 	MaxRedirectsLabel:         "Max Redirect Hops",
 	SendJarCookiesLabel:       "Enable project-isolated Cookie Jar for requests",
-	ProxyHeader:               "HTTP / SOCKS5 Proxy (Machine-Local Credentials)",
+	ProxyHeader:               "Proxy",
 	ProxyModeLabel:            "Proxy Mode",
-	ProxyURLPlaceholder:       "Proxy URL (e.g. http://127.0.0.1:8080 or socks5://127.0.0.1:1080)",
-	NoProxyPlaceholder:        "No-Proxy bypass list (e.g. localhost, 127.0.0.1, .internal)",
-	ProxyUserPlaceholder:      "Proxy username (local)",
-	ProxyPassPlaceholder:      "Session proxy password (not written to disk)",
-	ProxySecretPlaceholder:    "Or Keychain secret name (e.g. proxy_pass)",
-	TLSHeader:                 "TLS Verification, Custom CA & mTLS (Local Slot Mappings)",
-	UseSystemCALabel:          "Trust OS System Root CA Pool",
-	CustomCASlotLabel:         "Custom CA Slot (local:<slot>)",
-	ClientCertSlotLabel:       "mTLS Client Cert Slot (local:<slot>)",
-	ClientKeySlotLabel:        "mTLS Client Key Slot (local:<slot> only)",
-	LocalPathPlaceholder:      "Absolute local file path on this machine",
-	SNIServerNameLabel:        "TLS SNI ServerName Override",
-	MTLSKeyLocalOnlyNote:      "Security boundary: mTLS private keys and proxy credentials remain strictly machine-local. TLS verification is never skipped by default.",
-	TargetPolicyHeader:        "Device Target & Production Guardrails (B05 Policy Port)",
-	ProdActionLabel:           "Production Target Action",
-	DeniedHostsLabel:          "Denied Hosts (comma-separated, supports *.example.com)",
-	AllowedHostsLabel:         "Allowed Hosts (leave blank for all non-denied)",
-	EnforceTLSVerifyLabel:     "Enforce TLS Certificate Verification (forbid skipping TLS verify)",
-	RequireHTTPSCredsLabel:    "Require HTTPS when sending credentials to non-loopback hosts",
-	NetworkSaveHint:           "Changes apply at once and are saved on this machine for every project; certificate paths are bound per project.",
+	ProxySystemOpt:            "System proxy",
+	ProxyNoneOpt:              "Direct",
+	ProxyURLLabel:             "Proxy URL",
+	NoProxyLabel:              "Bypass proxy for",
+	ProxyUserLabel:            "Proxy username",
+	ProxyPassLabel:            "Password (session only)",
+	ProxySecretLabel:          "Or use a keychain secret",
+	TLSHeader:                 "TLS and client certificates",
+	UseSystemCALabel:          "Trust system root certificates",
+	CustomCASlotLabel:         "Custom CA slot",
+	ClientCertSlotLabel:       "Client certificate slot",
+	ClientKeySlotLabel:        "Client key slot",
+	LocalPathPlaceholder:      "Absolute path",
+	LocalPathLabel:            "Local path",
+	SNIServerNameLabel:        "Server name (SNI)",
+	MTLSKeyLocalOnlyNote:      "Certificates and private keys use local:<slot> bindings. Private keys cannot be loaded from a shared project.",
+	TargetPolicyHeader:        "Target and production safeguards",
+	ProdActionLabel:           "Production requests",
+	ProdConfirmOpt:            "Confirm writes",
+	ProdReadOnlyOpt:           "Read only",
+	ProdDenyOpt:               "Deny all",
+	ProdAllowOpt:              "Allow all",
+	HostListHint:              "Separate hosts with commas. Wildcards like *.example.com are supported. Leave the allowlist blank to allow all non-denied hosts.",
+	DeniedHostsLabel:          "Denied hosts",
+	AllowedHostsLabel:         "Allowed hosts",
+	EnforceTLSVerifyLabel:     "Require TLS certificate verification for every request",
+	RequireHTTPSCredsLabel:    "Require HTTPS for credentials sent to non-loopback hosts",
+	NetworkSaveHint:           "The settings below apply locally and are not shared. Certificate paths are specific to each project.",
 
 	TraceSummaryHeader:    "Transfer Size & Connection Summary",
 	TraceTransferSize:     "Wire Transfer Size",
@@ -843,9 +867,9 @@ func (a *App) openNetworkSettingsModal(ps *projectState) {
 	a.showSettings = true
 }
 
-// networkSettingsPane is the Settings sheet's Network & TLS category. Most
-// fields apply as they change; the Save button validates every draft at once
-// and reports an invalid one instead of silently keeping the old value.
+// Network & TLS edits the active request timeout separately from device
+// settings. Keep a field's label and input together, including proxy fields
+// that used to lose their only description as soon as a value was entered.
 func (a *App) networkSettingsPane(c *ui.Context, t *ui.Theme, tab *Tab) {
 	ps := a.ps
 	if tab != nil && tab.Owner != nil {
@@ -855,15 +879,108 @@ func (a *App) networkSettingsPane(c *ui.Context, t *ui.Theme, tab *Tab) {
 	if st == nil {
 		return
 	}
-	nm := a.networkMsg()
-	ui.Column(c).Gap(8).FillWidth().Label("network-settings-pane").Children(func() {
-		// Every field applies and saves as it changes; Done only closes the
-		// sheet. An invalid value is reported inline and is not applied.
-		ui.Text(c, nm.NetworkSaveHint).FontSize(uikit.UIFontSize(c, 11)).TextColor(uikit.PaletteFor(t).Muted)
+	nm, p := a.networkMsg(), uikit.PaletteFor(t)
+	ui.Column(c).Gap(uikit.GapFields).FillWidth().Label("network-settings-pane").Children(func() {
+		a.renderRequestTimeoutCard(c, t, tab, st, nm)
+		settingsNote(c, p, nm.NetworkSaveHint)
 		if st.netErrMsg != "" {
-			ui.Text(c, st.netErrMsg).FontSize(uikit.UIFontSize(c, 12)).TextColor(t.Danger)
+			settingsNote(c, p, st.netErrMsg).TextColor(t.Danger)
 		}
-		a.renderRequestNetworkSettings(c, t, tab)
+		a.renderStageTimeoutCard(c, t, st, nm)
+		settingsGroup(c, p, nm.RedirectHeader, func() {
+			// Allow each policy to wrap independently. A single segmented
+			// track cannot fit three complete policy descriptions.
+			ui.RadioGroup(c, func() {
+				for i, label := range []string{nm.RedirectFollowOpt, nm.RedirectNoneOpt, nm.RedirectSameOriginOpt} {
+					if uikit.ActionCursor(ui.Radio(c, &st.redirectModeIdx, i, label).FillWidth().MinHeight(24)).Changed() {
+						a.applyNetworkEdit(st, nm)
+					}
+				}
+			}).FillWidth().Label(nm.RedirectModeLabel)
+			if settingsInput(c, p, nm.MaxRedirectsLabel, &st.maxRedirectsDraft, strconv.Itoa(core.DefaultMaxRedirects)).Changed() {
+				a.applyNetworkEdit(st, nm)
+			}
+			ui.Divider(c).Background(p.Hairline)
+			settingsCheck(c, &st.sendCookies, nm.SendJarCookiesLabel, false)
+			if settingsAction(c, p, nm.OpenCookieJarBtn, nil).Clicked() {
+				a.openCookieJarModal(ps)
+			}
+		})
+		settingsGroup(c, p, nm.ProxyHeader, func() {
+			// Match idxToProxyMode; keep localized strings out of the store.
+			if settingsMode(c, p, nm.ProxyModeLabel, &st.proxyModeIdx, []string{nm.ProxySystemOpt, nm.ProxyNoneOpt, "HTTP", "SOCKS5"}) {
+				a.applyNetworkEdit(st, nm)
+			}
+			if st.proxyModeIdx != 2 && st.proxyModeIdx != 3 {
+				return
+			}
+			proxyExample := "http://127.0.0.1:8080"
+			if st.proxyModeIdx == 3 {
+				proxyExample = "socks5://127.0.0.1:1080"
+			}
+			for _, field := range []struct {
+				label string
+				draft *string
+				hint  string
+			}{
+				{nm.ProxyURLLabel, &st.proxyURLDraft, proxyExample},
+				{nm.NoProxyLabel, &st.noProxyDraft, "localhost, .internal"},
+				{nm.ProxyUserLabel, &st.proxyUserDraft, ""},
+				{nm.ProxyPassLabel, &st.proxyPassDraft, ""},
+				{nm.ProxySecretLabel, &st.proxySecretDraft, "proxy_pass"},
+			} {
+				input := settingsInput(c, p, field.label, field.draft, field.hint)
+				if field.draft == &st.proxyPassDraft {
+					input.Password()
+				}
+				if input.Changed() {
+					a.applyNetworkEdit(st, nm)
+				}
+			}
+		})
+		settingsGroup(c, p, nm.TLSHeader, func() {
+			settingsNote(c, p, nm.MTLSKeyLocalOnlyNote)
+			if settingsCheck(c, &st.useSystemCA, nm.UseSystemCALabel, false).Changed() {
+				a.applyNetworkEdit(st, nm)
+			}
+			if settingsInput(c, p, nm.SNIServerNameLabel, &st.sniServerNameDraft, "api.example.com").Changed() {
+				a.applyNetworkEdit(st, nm)
+			}
+			for _, binding := range []struct {
+				label, hint string
+				slot, path  *string
+			}{
+				{nm.CustomCASlotLabel, "corp_ca", &st.customCASlot, &st.customCAPath},
+				{nm.ClientCertSlotLabel, "client_cert", &st.clientCertSlot, &st.clientCertPath},
+				{nm.ClientKeySlotLabel, "client_key", &st.clientKeySlot, &st.clientKeyPath},
+			} {
+				ui.Divider(c).Background(p.Hairline)
+				settingsInput(c, p, binding.label, binding.slot, binding.hint)
+				if settingsInput(c, p, nm.LocalPathLabel, binding.path, nm.LocalPathPlaceholder).Changed() {
+					a.applyNetworkEdit(st, nm)
+				}
+			}
+		})
+		settingsGroup(c, p, nm.TargetPolicyHeader, func() {
+			// Match idxToProdAction, including the distinction between
+			// confirming changes and prohibiting them altogether.
+			if settingsMode(c, p, nm.ProdActionLabel, &st.prodActionIdx, []string{nm.ProdConfirmOpt, nm.ProdReadOnlyOpt, nm.ProdDenyOpt, nm.ProdAllowOpt}) {
+				a.applyNetworkEdit(st, nm)
+			}
+			if settingsInput(c, p, nm.DeniedHostsLabel, &st.deniedHostsDraft, "*.example.com").Changed() {
+				a.applyNetworkEdit(st, nm)
+			}
+			if settingsInput(c, p, nm.AllowedHostsLabel, &st.allowedHostsDraft, "").Changed() {
+				a.applyNetworkEdit(st, nm)
+			}
+			settingsNote(c, p, nm.HostListHint)
+			if settingsCheck(c, &st.enforceTLSVerify, nm.EnforceTLSVerifyLabel, false).Changed() {
+				a.applyNetworkEdit(st, nm)
+			}
+			if settingsCheck(c, &st.requireHTTPSCreds, nm.RequireHTTPSCredsLabel, false).Changed() {
+				a.applyNetworkEdit(st, nm)
+			}
+		})
 	})
 }
 
@@ -883,163 +1000,6 @@ func (a *App) applyNetworkEdit(st *projectNetworkState, nm *networkMessages) {
 		return
 	}
 	st.netErrMsg = ""
-}
-
-// renderRequestNetworkSettings renders the stage timeouts, redirect policy,
-// HTTP/SOCKS5 proxy, custom CA / mTLS slot bindings, and target policy controls.
-// It is the body of the Settings sheet's Network & TLS category.
-func (a *App) renderRequestNetworkSettings(c *ui.Context, t *ui.Theme, tab *Tab) {
-	ps := a.ps
-	if tab != nil && tab.Owner != nil {
-		ps = tab.Owner
-	}
-	st := projectNetStateFor(ps, a)
-	nm := a.networkMsg()
-	p := uikit.PaletteFor(t)
-
-	ui.Column(c).Gap(12).FillWidth().Padding(4, 2).Children(func() {
-		// 1. Request-level overall timeout (FIX08): a clearly named entry with
-		// units, examples, the effective value + its source, and inline error
-		// feedback. Rendered first so it is not buried under technical settings.
-		a.renderRequestTimeoutCard(c, t, tab, st, nm)
-
-		// 2. Device-local phase timeouts (FIX08): kept visually and semantically
-		// separate from the request-level timeout above.
-		a.renderStageTimeoutCard(c, t, st, nm)
-
-		// 3. Redirect Policy & Cookie Jar
-		ui.Column(c).Gap(6).Padding(8, 10).BorderWidth(1).BorderColor(p.Hairline).Radius(8).FillWidth().Children(func() {
-			ui.Text(c, nm.RedirectHeader).FontSize(uikit.UIFontSize(c, 12)).FontWeight(600)
-			ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, nm.RedirectModeLabel).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				prevMode := st.redirectModeIdx
-				uikit.NativeSegmented(c, &st.redirectModeIdx, nm.RedirectFollowOpt, nm.RedirectNoneOpt, nm.RedirectSameOriginOpt)
-				if st.redirectModeIdx != prevMode {
-					a.applyNetworkEdit(st, nm)
-				}
-			})
-			ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, nm.MaxRedirectsLabel).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				if uikit.TextInput(c, &st.maxRedirectsDraft).Width(70).Font("monospace").Placeholder("10").Changed() {
-					a.applyNetworkEdit(st, nm)
-				}
-				uikit.ActionCursor(ui.Checkbox(c, &st.sendCookies, nm.SendJarCookiesLabel))
-				ui.Box(c).Grow(1)
-				if uikit.ActionCursor(uikit.Button(c, nm.OpenCookieJarBtn)).Clicked() {
-					a.openCookieJarModal(ps)
-				}
-			})
-		})
-
-		// 4. Proxy Configuration (Direct / System / HTTP / SOCKS5)
-		ui.Column(c).Gap(6).Padding(8, 10).BorderWidth(1).BorderColor(p.Hairline).Radius(8).FillWidth().Children(func() {
-			ui.Text(c, nm.ProxyHeader).FontSize(uikit.UIFontSize(c, 12)).FontWeight(600)
-			ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, nm.ProxyModeLabel).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				prevProxy := st.proxyModeIdx
-				uikit.NativeSegmented(c, &st.proxyModeIdx, "system", "none", "http", "socks5")
-				if st.proxyModeIdx != prevProxy {
-					a.applyNetworkEdit(st, nm)
-				}
-			})
-			if st.proxyModeIdx == 2 || st.proxyModeIdx == 3 {
-				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-					if uikit.TextInput(c, &st.proxyURLDraft).Grow(1).MinWidth(180).Font("monospace").Placeholder(nm.ProxyURLPlaceholder).Changed() {
-						a.applyNetworkEdit(st, nm)
-					}
-					if uikit.TextInput(c, &st.noProxyDraft).Width(220).Font("monospace").Placeholder(nm.NoProxyPlaceholder).Changed() {
-						a.applyNetworkEdit(st, nm)
-					}
-				})
-				ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-					if uikit.TextInput(c, &st.proxyUserDraft).Width(160).Font("monospace").Placeholder(nm.ProxyUserPlaceholder).Changed() {
-						a.applyNetworkEdit(st, nm)
-					}
-					if uikit.TextInput(c, &st.proxyPassDraft).Width(180).Font("monospace").Placeholder(nm.ProxyPassPlaceholder).Changed() {
-						a.applyNetworkEdit(st, nm)
-					}
-					if uikit.TextInput(c, &st.proxySecretDraft).Grow(1).MinWidth(180).Font("monospace").Placeholder(nm.ProxySecretPlaceholder).Changed() {
-						a.applyNetworkEdit(st, nm)
-					}
-				})
-			}
-		})
-
-		// 5. TLS, Custom CA & mTLS Local Slot Bindings
-		ui.Column(c).Gap(6).Padding(8, 10).BorderWidth(1).BorderColor(p.Hairline).Radius(8).FillWidth().Children(func() {
-			ui.Text(c, nm.TLSHeader).FontSize(uikit.UIFontSize(c, 12)).FontWeight(600)
-			ui.Text(c, nm.MTLSKeyLocalOnlyNote).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-			ui.Row(c).Wrap().Gap(12).AlignItems(ui.Center).FillWidth().Children(func() {
-				prevSys := st.useSystemCA
-				uikit.ActionCursor(ui.Checkbox(c, &st.useSystemCA, nm.UseSystemCALabel))
-				if st.useSystemCA != prevSys {
-					a.applyNetworkEdit(st, nm)
-				}
-				ui.Text(c, nm.SNIServerNameLabel).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				if uikit.TextInput(c, &st.sniServerNameDraft).Grow(1).MinWidth(180).Font("monospace").Placeholder("api.example.com").Changed() {
-					a.applyNetworkEdit(st, nm)
-				}
-			})
-			// Custom CA slot -> local path
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, nm.CustomCASlotLabel).Width(190).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				uikit.TextInput(c, &st.customCASlot).Width(110).Font("monospace").Placeholder("corp_ca")
-				if uikit.TextInput(c, &st.customCAPath).Grow(1).MinWidth(180).Font("monospace").Placeholder(nm.LocalPathPlaceholder).Changed() {
-					a.applyNetworkEdit(st, nm)
-				}
-			})
-			// mTLS Client Cert slot -> local path
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, nm.ClientCertSlotLabel).Width(190).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				uikit.TextInput(c, &st.clientCertSlot).Width(110).Font("monospace").Placeholder("client_cert")
-				if uikit.TextInput(c, &st.clientCertPath).Grow(1).MinWidth(180).Font("monospace").Placeholder(nm.LocalPathPlaceholder).Changed() {
-					a.applyNetworkEdit(st, nm)
-				}
-			})
-			// mTLS Client Private Key slot -> local path (strictly local:<slot>)
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, nm.ClientKeySlotLabel).Width(190).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				uikit.TextInput(c, &st.clientKeySlot).Width(110).Font("monospace").Placeholder("client_key")
-				if uikit.TextInput(c, &st.clientKeyPath).Grow(1).MinWidth(180).Font("monospace").Placeholder(nm.LocalPathPlaceholder).Changed() {
-					a.applyNetworkEdit(st, nm)
-				}
-			})
-		})
-
-		// 6. Device Target & Production Policy Guardrails
-		ui.Column(c).Gap(6).Padding(8, 10).BorderWidth(1).BorderColor(p.Hairline).Radius(8).FillWidth().Children(func() {
-			ui.Text(c, nm.TargetPolicyHeader).FontSize(uikit.UIFontSize(c, 12)).FontWeight(600)
-			ui.Row(c).Wrap().Gap(10).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, nm.ProdActionLabel).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				prevAct := st.prodActionIdx
-				uikit.NativeSegmented(c, &st.prodActionIdx, "confirm", "allow_readonly", "deny", "allow")
-				if st.prodActionIdx != prevAct {
-					a.applyNetworkEdit(st, nm)
-				}
-			})
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, nm.DeniedHostsLabel).Width(190).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				if uikit.TextInput(c, &st.deniedHostsDraft).Grow(1).MinWidth(180).Font("monospace").Placeholder("*.prod.internal").Changed() {
-					a.applyNetworkEdit(st, nm)
-				}
-			})
-			ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-				ui.Text(c, nm.AllowedHostsLabel).Width(190).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				if uikit.TextInput(c, &st.allowedHostsDraft).Grow(1).MinWidth(180).Font("monospace").Changed() {
-					a.applyNetworkEdit(st, nm)
-				}
-			})
-			ui.Row(c).Wrap().Gap(14).AlignItems(ui.Center).FillWidth().Children(func() {
-				prevEnf := st.enforceTLSVerify
-				uikit.ActionCursor(ui.Checkbox(c, &st.enforceTLSVerify, nm.EnforceTLSVerifyLabel))
-				prevHTTPS := st.requireHTTPSCreds
-				uikit.ActionCursor(ui.Checkbox(c, &st.requireHTTPSCreds, nm.RequireHTTPSCredsLabel))
-				if st.enforceTLSVerify != prevEnf || st.requireHTTPSCreds != prevHTTPS {
-					a.applyNetworkEdit(st, nm)
-				}
-			})
-		})
-	})
 }
 
 // responseNetworkView renders the Network & Redirects diagnostic tab inside the
