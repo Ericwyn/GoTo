@@ -1,0 +1,7 @@
+curl --location --max-time 8 --globoff --request POST 'https://example.com/search?tags[]=new&tags[]=sale' \
+  --header 'X-Trace: first' \
+  --header 'X-Trace: second' \
+  --header 'X-Empty;' \
+  --data-urlencode 'q=A&B = C+' \
+  --data-urlencode 'tag=one' \
+  --data-urlencode 'tag=two'

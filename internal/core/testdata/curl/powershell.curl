@@ -1,0 +1,6 @@
+curl.exe --request PATCH 'https://example.com/items' `
+  --header 'Content-Type: application/json' `
+  --cookie 'sid=demo-session' `
+  --data-raw @'
+{"note":"café 中文!😀"}
+'@

@@ -1,0 +1,6 @@
+curl.exe ^"https://example.com/items^" ^
+  --compressed ^
+  -X PATCH ^
+  -H ^"Content-Type: application/json^" ^
+  -H ^"Cookie: sid=demo-session^" ^
+  --data-raw ^"^{^\^"note^\^":^\^"caf^é ^中^文^!😀^\^"^}^"

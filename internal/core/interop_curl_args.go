@@ -108,9 +108,11 @@ func (a curlArg) mayTakeUnknownValue() bool {
 
 func curlTarget(args []curlArg) (string, bool, error) {
 	var target string
-	var ambiguous, extra bool
+	var ambiguous, extra, globoff bool
 	for i, arg := range args {
 		switch arg.name {
+		case "-g", "--globoff", "--no-globoff":
+			globoff = arg.name != "--no-globoff"
 		case "--next", "-:":
 			return "", false, errors.New("import one curl transfer at a time (remove --next)")
 		case "", "--url":
@@ -124,6 +126,10 @@ func curlTarget(args []curlArg) (string, bool, error) {
 	}
 	if strings.TrimSpace(target) == "" || target == "*" || target == "-" {
 		return "", false, errors.New("curl command does not contain a target URL")
+	}
+	if !globoff && strings.Contains(target, `\`) {
+		// DevTools escapes curl's URL glob syntax even inside shell quotes.
+		target = strings.NewReplacer(`\[`, `[`, `\]`, `]`, `\{`, `{`, `\}`, `}`).Replace(target)
 	}
 	return target, extra, nil
 }

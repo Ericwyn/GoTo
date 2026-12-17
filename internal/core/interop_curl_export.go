@@ -16,20 +16,19 @@ import (
 // secrets resolved. It is intentionally unredacted and should only be shown to
 // the local user who owns those credentials.
 func ExportCURL(p *Project, entry *RequestEntry, envID string, secrets SecretProvider) (*CURLExportResult, error) {
-	return exportCURL(p, entry, envID, secrets, false)
+	return ExportCURLWithOptions(p, entry, envID, secrets, CURLExportOptions{})
 }
 
 // ExportRedactedCURL builds a POSIX-quoted curl command for entry with all
 // secrets and sensitive fields scrubbed via Redactor (`***` or `{{secret.name}}`).
 func ExportRedactedCURL(p *Project, entry *RequestEntry, envID string, secrets SecretProvider) (*CURLExportResult, error) {
-	return exportCURL(p, entry, envID, secrets, true)
+	return ExportCURLWithOptions(p, entry, envID, secrets, CURLExportOptions{Redact: true})
 }
 
-func posixQuote(s string) string {
-	if s == "" {
-		return "''"
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+// CURLExportOptions selects a target shell independently of credential masking.
+type CURLExportOptions struct {
+	Shell  CURLShell
+	Redact bool
 }
 
 // curlExportSecrets preserves secret references in the redacted preview and
@@ -63,7 +62,10 @@ func (s curlExportSecrets) Get(name string) (string, bool) {
 	return "{{secret." + name + "}}", true
 }
 
-func exportCURL(p *Project, entry *RequestEntry, envID string, secrets SecretProvider, redact bool) (*CURLExportResult, error) {
+// ExportCURLWithOptions builds one HTTP request, then renders its arguments
+// for the chosen shell without ever passing them through a command interpreter.
+func ExportCURLWithOptions(p *Project, entry *RequestEntry, envID string, secrets SecretProvider, opts CURLExportOptions) (*CURLExportResult, error) {
+	redact := opts.Redact
 	if entry == nil || entry.Request == nil || entry.Request.HTTP == nil || strings.EqualFold(entry.Request.Protocol, ProtocolWebSocket) {
 		return nil, errors.New("HTTP request entry is required")
 	}
@@ -159,20 +161,12 @@ func exportCURL(p *Project, entry *RequestEntry, envID string, secrets SecretPro
 		res.redactCURLPlan(plan, red, tb.Kind)
 		basic = red.RedactString(basic)
 	}
-	fullURL := curlPlanURL(plan)
-	first := "curl -X " + posixQuote(plan.Method)
-	if plan.Method == "HEAD" && !plan.HasBody && !fileBody && !multipart {
-		first = "curl --head"
-	}
-	if strings.ContainsAny(fullURL, "[]{}") {
-		first += " --globoff"
-	}
-	lines := []string{first + " " + posixQuote(fullURL)}
+	var args []curlArg
 	if plan.TimeoutExplicit {
-		lines = append(lines, "--max-time "+strconv.FormatFloat(plan.Timeout.Seconds(), 'f', -1, 64))
+		args = append(args, curlArg{"--max-time", strconv.FormatFloat(plan.Timeout.Seconds(), 'f', -1, 64)})
 	}
 	if basic != "" {
-		lines = append(lines, "-u "+posixQuote(basic))
+		args = append(args, curlArg{"-u", basic})
 	}
 	for _, h := range plan.Headers {
 		if multipart && strings.EqualFold(h[0], "Content-Type") {
@@ -185,11 +179,11 @@ func exportCURL(p *Project, entry *RequestEntry, envID string, secrets SecretPro
 		if h[1] == "" {
 			line = h[0] + ";"
 		}
-		lines = append(lines, "-H "+posixQuote(line))
+		args = append(args, curlArg{"-H", line})
 	}
 	for _, name := range plan.DisabledAutoHeaders {
 		if !hasHeaderKey(plan.Headers, name) || multipart && strings.EqualFold(name, "Content-Type") {
-			lines = append(lines, "-H "+posixQuote(strings.TrimSpace(name)+":"))
+			args = append(args, curlArg{"-H", strings.TrimSpace(name) + ":"})
 		}
 	}
 	switch {
@@ -202,16 +196,17 @@ func exportCURL(p *Project, entry *RequestEntry, envID string, secrets SecretPro
 			if err != nil {
 				return nil, err
 			}
-			lines = append(lines, arg)
+			args = append(args, arg)
 		}
 	case fileBody:
-		lines = append(lines, "--data-binary "+posixQuote("@"+res.curlFile(tb.File, tb.LocalFile)))
+		args = append(args, curlArg{"--data-binary", "@" + res.curlFile(tb.File, tb.LocalFile)})
 	case plan.HasBody:
-		lines = append(lines, "--data-raw "+posixQuote(string(plan.Body)))
+		args = append(args, curlArg{"--data-raw", string(plan.Body)})
 	}
-	res.Command = strings.Join(lines, " \\\n  ")
-	if strings.ContainsRune(res.Command, 0) {
-		return nil, errors.New("curl arguments cannot contain NUL bytes")
+	headOnly := plan.Method == "HEAD" && !plan.HasBody && !fileBody && !multipart
+	res.Command, err = formatCURLCommand(opts.Shell, plan.Method, headOnly, curlPlanURL(plan), args)
+	if err != nil {
+		return nil, err
 	}
 	return res, nil
 }
@@ -336,39 +331,39 @@ func (res *CURLExportResult) curlFile(file, slot string) string {
 	return "<local:" + slot + ">"
 }
 
-func (res *CURLExportResult) curlFormArg(p MultipartPart, r *Resolver, red *Redactor) (string, error) {
+func (res *CURLExportResult) curlFormArg(p MultipartPart, r *Resolver, red *Redactor) (curlArg, error) {
 	name, err := r.Resolve(p.Name)
 	if err != nil {
-		return "", err
+		return curlArg{}, err
 	}
 	if name == "" || strings.ContainsAny(name, "=\r\n") {
-		return "", errors.New("invalid curl form field name")
+		return curlArg{}, errors.New("invalid curl form field name")
 	}
 	ct, err := r.Resolve(p.ContentType)
 	if err != nil {
-		return "", err
+		return curlArg{}, err
 	}
 	var value string
 	if p.EffectiveKind() == "file" {
 		ref, err := p.ResolveFileRef()
 		if err != nil {
-			return "", err
+			return curlArg{}, err
 		}
 		value = "@" + quoteCURLFormValue(res.curlFile(ref.Path, ref.Slot))
 		if p.FileName != "" {
 			filename, err := r.Resolve(p.FileName)
 			if err != nil {
-				return "", err
+				return curlArg{}, err
 			}
 			if strings.ContainsAny(filename, "\r\n") {
-				return "", errors.New("invalid curl multipart filename")
+				return curlArg{}, errors.New("invalid curl multipart filename")
 			}
 			value += ";filename=" + quoteCURLFormValue(filename)
 		}
 	} else {
 		value, err = r.Resolve(p.Value)
 		if err != nil {
-			return "", err
+			return curlArg{}, err
 		}
 		if red != nil && isSensitiveKeyName(name) {
 			value = res.maskCURLValue(value)
@@ -377,7 +372,7 @@ func (res *CURLExportResult) curlFormArg(p MultipartPart, r *Resolver, red *Reda
 		}
 		if ct == "" {
 			// Shell quotes alone do not prevent -F from reading @file or <file.
-			return "--form-string " + posixQuote(name+"="+value), nil
+			return curlArg{"--form-string", name + "=" + value}, nil
 		}
 		value = quoteCURLFormValue(value)
 	}
@@ -386,11 +381,11 @@ func (res *CURLExportResult) curlFormArg(p MultipartPart, r *Resolver, red *Reda
 		// another file or a curl-specific directive such as headers=@file.
 		_, params, err := mime.ParseMediaType(ct)
 		if err != nil || strings.ContainsAny(ct, ",\r\n") || params["headers"] != "" || params["filename"] != "" || params["encoder"] != "" || params["type"] != "" {
-			return "", errors.New("invalid or unsupported curl form part content type")
+			return curlArg{}, errors.New("invalid or unsupported curl form part content type")
 		}
 		value += ";type=" + ct
 	}
-	return "-F " + posixQuote(name+"="+value), nil
+	return curlArg{"-F", name + "=" + value}, nil
 }
 
 func quoteCURLFormValue(s string) string {

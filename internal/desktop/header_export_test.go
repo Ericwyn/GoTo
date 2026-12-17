@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -262,5 +263,80 @@ func TestHeaderExportPreviews(t *testing.T) {
 		a.Interop().CURLInput = "curl -X POST https://api.example.com/v1/items \\\n  -H 'Authorization: Bearer example' \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"name\":\"demo\"}'"
 		tt.Frame()
 		writeRGBA(t, tt.Image(), out, fmt.Sprintf("curl-import-dark%v.png", dark))
+	}
+}
+
+func TestCURLShellSelectorUsesReviewedPreview(t *testing.T) {
+	for _, lang := range []language{langEnglish, langSimplifiedChinese} {
+		a, ps := openTestProject(t, "Shell selector")
+		setInteropTestLanguage(t, a, lang)
+		a.mgr.cfg.cfg.InterfaceFontSize = 20
+		tab := openCURLDraftForTest(t, a, `curl --url 'https://example.com/items?id=1&tag=a' -H 'Authorization: Bearer shell-demo-value' --json '{"id":12}'`)
+		a.OpenExportCURLForActiveRequest()
+		st := a.Interop()
+		view := ui.NewTester(a.InteropView, 900, 640)
+		view.Advance(time.Second)
+		for i, tc := range []struct{ label, join string }{
+			{"CMD", " ^\n"}, {"PowerShell 7.3+", " `\n"}, {"Bash / zsh", " \\\n"},
+		} {
+			if err := view.Click(tc.label); err != nil {
+				t.Fatal(err)
+			}
+			view.Frame()
+			if st.ExportErr != "" || !strings.Contains(st.ExportPreviewText, tc.join) || strings.Contains(st.ExportPreviewText, "shell-demo-value") != (i == 0) {
+				t.Fatalf("wrong shell/redaction after %s: %s, %s", tc.label, st.ExportErr, st.ExportPreviewText)
+			}
+			if i == 0 {
+				if err := view.Click(a.interopMsg().RedactCURL); err != nil {
+					t.Fatal(err)
+				}
+				view.Frame()
+			}
+			if !st.ExportCURLRedact || strings.Contains(st.ExportPreviewText, "shell-demo-value") || !view.HasText(a.interopMsg().ExportRedactedCURLNote) {
+				t.Fatal("credential leaked")
+			}
+			if out := os.Getenv("PREVIEW_OUT"); out != "" {
+				writeRGBA(t, view.Image(), out, fmt.Sprintf("curl-shell-%s-%d.png", lang, i))
+			}
+			path := filepath.Join(t.TempDir(), "export.curl")
+			a.saveCURLPreview(st, path)
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != st.ExportPreviewText+"\n" {
+				t.Fatalf("wrong saved preview: %v", err)
+			}
+		}
+		if !tab.Dirty || !tab.Unsaved || ps.activeTab() != tab || len(ps.project.Requests) != 0 {
+			t.Fatal("export must not persist or replace the draft")
+		}
+	}
+}
+
+func TestCURLShellSelectorClearsUnsafePreview(t *testing.T) {
+	a, _ := openTestProject(t, "Multiline body")
+	setInteropTestLanguage(t, a, langSimplifiedChinese)
+	openCURLDraftForTest(t, a, `curl https://example.com --data-raw $'first\r\nsecond'`)
+	a.OpenExportCURLForActiveRequest()
+	st := a.Interop()
+	view := ui.NewTester(a.InteropView, 900, 640)
+	view.Advance(time.Second)
+	if st.ExportCURL == nil || !strings.Contains(st.ExportPreviewText, "first\r\nsecond") {
+		t.Fatalf("missing multiline preview: %s %q", st.ExportErr, st.ExportPreviewText)
+	}
+	if err := view.Click("CMD"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if st.ExportCURL != nil || st.ExportPreviewText != "" || !strings.Contains(a.displayExportError(st.ExportErr), "请切换") || !view.HasText(a.displayExportError(st.ExportErr)) || view.HasText("export-preview-text") {
+		t.Fatalf("stale preview after selecting CMD: %s %q", st.ExportErr, st.ExportPreviewText)
+	}
+	if out := os.Getenv("PREVIEW_OUT"); out != "" {
+		writeRGBA(t, view.Image(), out, "curl-shell-cmd-error.png")
+	}
+	if err := view.Click("PowerShell 7.3+"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if st.ExportErr != "" || st.ExportCURL == nil || !strings.Contains(st.ExportPreviewText, "first`r`nsecond") {
+		t.Fatalf("PowerShell preview did not recover: %s %q", st.ExportErr, st.ExportPreviewText)
 	}
 }

@@ -394,6 +394,7 @@ var interopLossZH = map[string][]lossTranslation{
 		{re: regexp.MustCompile(`binary body references local slot (local:[^;]+);`), text: "二进制请求体引用本地槽位 %s；主机路径未导出"},
 	},
 	"curl-shell-construct-blocked": {
+		{when: "multiple commands", text: "仅支持单条 cURL 命令，不接受命令替换、管道、重定向或连续执行多条命令"},
 		{when: "unquoted shell operator", re: regexp.MustCompile(`operator "([^"]*)"`), text: "未加引号的 shell 操作符 %q 已被阻止；导入仅接受单条 curl 命令，不允许管道、重定向或链式命令"},
 		{when: "double quotes", text: "双引号内的 shell 命令替换（$(...) 或反引号）已被阻止；GoTo 绝不执行 shell 子命令"},
 		{text: "shell 命令替换（$(...) 或反引号）已被阻止；GoTo 绝不调用 shell"},
@@ -528,6 +529,8 @@ func (a *App) displayImportError(errText string) string {
 	switch errText {
 	case "empty curl command":
 		return im.ErrorCURLRequired
+	case "incomplete curl escape":
+		return "命令末尾的转义符不完整，请检查是否漏复制了下一行。"
 	case "curl command does not contain a target URL":
 		return "没有找到目标 URL，请检查地址及前面各选项的参数。"
 	case "unterminated quote in curl command", "unterminated quoted curl form value":
@@ -564,7 +567,7 @@ func (a *App) displayImportError(errText string) string {
 	if flag, ok := strings.CutPrefix(errText, "missing argument for curl option "); ok {
 		return fmt.Sprintf("cURL 选项 %s 缺少参数。", flag)
 	}
-	if strings.HasPrefix(errText, "expected curl command,") {
+	if errText == "expected curl command" || strings.HasPrefix(errText, "expected curl command,") {
 		return "请粘贴以 curl 或 curl.exe 开头的命令。"
 	}
 	if strings.HasPrefix(errText, "请先保存或放弃编辑") {
@@ -730,6 +733,10 @@ func (a *App) displayExportError(errText string) string {
 		return "无法导出 cURL：表单字段的媒体类型无效或不受支持。"
 	case "curl arguments cannot contain NUL bytes":
 		return "cURL 命令行参数不能包含 NUL 字节，请改用文件发送二进制内容。"
+	case "CMD cannot safely represent multiline arguments or environment expansion; use PowerShell or Bash":
+		return "CMD 无法安全保留参数中的换行或变量表达式，请切换到 PowerShell 或 Bash。"
+	case "curl command exceeds the CMD length limit; use PowerShell or Bash":
+		return "命令超过 CMD 长度限制，请切换到 PowerShell 或 Bash。"
 	case en.ErrorSelectRequestForBundle:
 		return im.ErrorSelectRequestForBundle
 	case en.ErrorExportPathRequired:

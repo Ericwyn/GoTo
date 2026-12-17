@@ -1,0 +1,4 @@
+curl --location 'https://example.com/upload' \
+  --form 'title="Hero; O'\''Reilly"' \
+  --form 'attachment=@"C:\\mock folder\\front.png"' \
+  --form 'attachment=@"C:\\mock folder\\back.png"'

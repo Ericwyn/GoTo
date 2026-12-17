@@ -1,0 +1,6 @@
+curl 'https://example.com/items' \
+  --compressed \
+  -X PATCH \
+  -H 'Content-Type: application/json' \
+  -H 'Cookie: sid=demo-session' \
+  --data-raw $'{"note":"caf\xe9 \u4e2d\u6587\041\ud83d\ude00"}'

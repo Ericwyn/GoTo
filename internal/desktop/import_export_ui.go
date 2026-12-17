@@ -416,16 +416,6 @@ func (a *App) exportToFileFromDialog(st *InteropState) {
 	}()
 }
 
-func codeLanguageChip(c *ui.Context, p uikit.Palette, label string) ui.Element {
-	chip := ui.Row(c).Height(28).Padding(0, 10).Gap(6).Radius(6).AlignItems(ui.Center).
-		Background(p.Hover)
-	chip.Children(func() {
-		ui.Text(c, label).FontSize(uikit.UIFontSize(c, 12)).FontWeight(600).TextColor(p.Text)
-		ui.Icon(c, uikit.IconCheck).FontSize(12).TextColor(p.Success)
-	})
-	return chip
-}
-
 // codeModal is intentionally separate from package export. It generates code
 // for the current request only, defaulting to runnable cURL with an optional
 // redaction switch. More language targets can be added here without mixing in
@@ -433,7 +423,6 @@ func codeLanguageChip(c *ui.Context, p uikit.Palette, label string) ui.Element {
 func (a *App) codeModal(c *ui.Context, t *ui.Theme, st *InteropState) {
 	im := a.interopMsg()
 	p := uikit.PaletteFor(t)
-	var previewArea ui.Element
 	var selectedText string
 
 	uikit.Modal(c, &st.ExportOpen, func() {
@@ -448,25 +437,37 @@ func (a *App) codeModal(c *ui.Context, t *ui.Theme, st *InteropState) {
 			if entry := a.resolveExportRequestEntry(st.ExportTargetReqRel); entry != nil && entry.Request != nil {
 				ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, im.RequestLabel).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Muted)
-					ui.Text(c, entry.RelPath).Font(a.codeFont()).FontSize(11).TextColor(p.Muted).
-						SingleLine().Grow(1).MinWidth(0).Tooltip(entry.RelPath)
+					label := entry.RelPath
+					if label == "" {
+						label = entry.Request.Name
+					}
+					ui.Text(c, label).Font(a.codeFont()).FontSize(11).TextColor(p.Muted).
+						SingleLine().Grow(1).MinWidth(0).Tooltip(label)
 				})
 			}
 
 			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 				ui.Text(c, im.CodeLanguageLabel).FontSize(uikit.UIFontSize(c, 12)).TextColor(p.Muted)
-				codeLanguageChip(c, p, "Shell · cURL")
-				ui.Text(c, im.CodeFutureHint).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Faint).
-					SingleLine().Grow(1).MinWidth(0)
+				if uikit.CompactSegmented(c, p, &st.ExportCURLShell, "Bash / zsh", "CMD", "PowerShell 7.3+").Label("curl-shell").Changed() {
+					a.RefreshExportPreview()
+				}
 			})
-			ui.Text(c, im.CodeScopeCURL).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Muted).Shrink(0)
-
-			note := im.ExportRawCredentialNote
-			noteColor := p.Warning
-			if st.ExportCURLRedact {
-				note, noteColor = im.ExportSecurityNote, p.Muted
+			hint := im.CodeScopeCURL
+			switch core.CURLShell(st.ExportCURLShell) {
+			case core.CURLCMD:
+				hint = im.CodeCMDHint
+			case core.CURLPowerShell:
+				hint = im.CodePowerShellHint
 			}
-			ui.Text(c, note).FontSize(uikit.UIFontSize(c, 12)).TextColor(noteColor).Shrink(0)
+			ui.Text(c, hint).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Muted).Shrink(0)
+
+			if st.ExportCURL != nil {
+				note, noteColor := im.ExportRawCredentialNote, p.Warning
+				if st.ExportCURLRedact {
+					note, noteColor = im.ExportRedactedCURLNote, p.Muted
+				}
+				ui.Text(c, note).FontSize(uikit.UIFontSize(c, 12)).TextColor(noteColor).Shrink(0)
+			}
 
 			ui.Row(c).FillWidth().Height(28).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 				ui.Text(c, im.ExportKindCURL).FontSize(uikit.UIFontSize(c, 13)).FontWeight(600).
@@ -477,22 +478,29 @@ func (a *App) codeModal(c *ui.Context, t *ui.Theme, st *InteropState) {
 				if b := uikit.IconButton(c, p, uikit.IconRetry, im.RefreshPreviewButton).Label("export-refresh").Size(24, 24); b.Clicked() {
 					a.RefreshExportPreview()
 				}
-				if b := uikit.IconButton(c, p, uikit.IconCopy, im.CopyClipboardButton).Label(im.CopyClipboardButton).Size(24, 24); b.Clicked() {
+				copyButton := uikit.IconButton(c, p, uikit.IconCopy, im.CopyClipboardButton).
+					Label(im.CopyClipboardButton).Size(24, 24).Disabled(st.ExportCURL == nil)
+				if uikit.ActionCursor(copyButton).Clicked() {
 					a.CopyExportPreviewToClipboard(c)
 				}
 			})
 
 			ui.Box(c).Grow(1).MinHeight(200).FillWidth().Padding(8).Radius(8).
 				Background(p.Sidebar).BorderWidth(1).BorderColor(p.Hairline).Clip().Children(func() {
-				previewArea = ui.TextAreaBase(c, &st.ExportPreviewText).ReadOnly(true).Grow(1).FillWidth().
+				if st.ExportCURL == nil {
+					ui.Text(c, a.displayExportError(st.ExportErr)).FontSize(uikit.UIFontSize(c, 12)).TextColor(t.Danger)
+					return
+				}
+				previewArea := ui.TextAreaBase(c, &st.ExportPreviewText).ReadOnly(true).Grow(1).FillWidth().
 					Font(a.codeFont()).FontSize(12).Padding(2).Label("export-preview-text")
+				if start, end := previewArea.TextSelection(); start != end {
+					selectedText = selectedPreviewRange(st.ExportPreviewText, start, end)
+				}
 			})
-			if start, end := previewArea.TextSelection(); start != end {
-				selectedText = selectedPreviewRange(st.ExportPreviewText, start, end)
+			if st.ExportCURL != nil {
+				ui.Text(c, im.ExportSelectionHint).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Faint).Shrink(0)
 			}
-			ui.Text(c, im.ExportSelectionHint).FontSize(uikit.UIFontSize(c, 11)).TextColor(p.Faint).Shrink(0)
-
-			if st.ExportErr != "" {
+			if st.ExportCURL != nil && st.ExportErr != "" {
 				ui.Text(c, a.displayExportError(st.ExportErr)).FontSize(uikit.UIFontSize(c, 12)).TextColor(t.Danger)
 			}
 			if st.ExportNotice != "" {
@@ -518,7 +526,7 @@ func (a *App) codeModal(c *ui.Context, t *ui.Theme, st *InteropState) {
 						}
 					}
 				}
-				if uikit.ActionCursor(uikit.Button(c, im.SaveToFileButton)).Clicked() {
+				if uikit.ActionCursor(uikit.Button(c, im.SaveToFileButton).Disabled(st.ExportCURL == nil)).Clicked() {
 					a.exportToFileFromDialog(st)
 				}
 				if uikit.ActionCursor(uikit.Button(c, im.CloseButton)).Clicked() {

@@ -482,3 +482,9 @@ Seen 只统计有证据的独立发生事件；补文档、同一事件的重复
 - 修复 commit：未修改无关 Git 模块；本次仅为测试进程指定 `init.defaultBranch=main`，未更改用户或仓库配置。
 - Done right: 先复跑失败用例并检查新临时仓库的 HEAD，再用 `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=init.defaultBranch GIT_CONFIG_VALUE_0=main go test -count=1 ./internal/gitservice` 对照。后续修复夹具应显式设置裸库初始分支，不能把默认环境失败掩盖为正常通过。
 - Seen 1× (2026-12-17).
+
+**判断 cURL 引号和转义前先确认终端语法，不能把所有反引号或百分号当成同一种转义。**
+- 2026-12-17 跨终端兼容初版（未提交）把 Bash 命令替换末尾的反引号加双引号误判为 PowerShell 转义，旧的命令拦截测试失败；另把 PowerShell 的 `& ` 调用符只当普通前缀、把 CMD 的 `%CD%` 和 `%DATE%` 开头当作 URL 编码，导致合法数据被拦截或导出命令可能展开变量。补测还检出了仅凭 `curl.exe` 放过双引号命令替换、单独的 `curl` 后接新命令未拦截、`%CD:~0,1%20` 带修饰符时漏判。
+- 修复 commit：本条所在的跨终端 cURL 提交；根据引号状态、调用符和续行识别格式，无充分依据时保留命令替换拦截。检查换行后的参数、成对百分号及变量修饰符，不能安全表示时清空预览，禁止复制和保存。
+- Done right: `TestCURLMultipartGetBasicAuthAndShellInjectionBlocking` 保留旧的反引号拦截用例；`TestCURLShellImport`、`TestCURLShellExportQuotes` 和 `FuzzCURLShellRoundTrip` 同时测合法字面量与拒绝路径。共享 JSON 断言的用例应把制表符、换行放在合法 JSON 的元素之间，而不是放入普通文本后误判类型。`TestCURLShellSelectorClearsUnsafePreview` 还要检查切换后恢复。
+- Seen 1× (2026-12-17).

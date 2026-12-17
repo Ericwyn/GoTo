@@ -7,9 +7,9 @@
 ## 1. 范围与边界（Scope & Non-Goals）
 
 ### 1.1 B08 负责范围
-1. **cURL 纯 Go 参数解析导入与脱敏导出**：
+1. **cURL 纯 Go 参数解析导入与可选脱敏导出**：
    - 纯 Go 状态机词法/参数解析器，**绝不调用系统 Shell（`sh`/`bash`/`zsh`/`cmd`/`powershell`）或外部进程**。
-   - 支持将单条 `curl` 命令导入为 `.goto/collections/**/req-*.request.yaml`，或对已有请求生成经 `Redactor` 脱敏的多行 `curl` 预览/剪贴板导出。
+   - 桌面端将单条 `curl` 命令打开为未保存的请求，显式保存才写入 `.goto/collections/`。可预览、复制或保存当前请求的命令，分享前请勾选脱敏。
 2. **Postman Collection / Environment 明确版本矩阵导入与导出**：
    - 识别并转换 Postman Collection `v2.1.0` 与 `v2.0.0`，以及 Postman Environment（`values` 变量集）。
    - 对旧版 Postman Collection `v1.0` 或未知 JSON 结构给出明确版本/格式不支持诊断。
@@ -27,14 +27,18 @@
 
 ---
 
-## 2. cURL 解析与脱敏导出矩阵
+## 2. cURL 解析与导出矩阵
 
 ### 2.1 词法与安全边界
-- 支持单引号、双引号、常用 ANSI-C `$'...'` 转义（含 `\xNN`、`\uNNNN`）和 `\` + LF/CRLF 续行；`curl.exe` 也识别引号外的 `^` 续行。不是完整的 cmd 或 PowerShell 解释器。
+- 识别 `curl`、`curl.exe` 及带路径的可执行文件名。可带 UTF-8 BOM、开头的 `#` 注释、`$ ` 提示符或 PowerShell 的 `& ` 调用符。按命令中的引号、转义和续行特征判断格式，不依赖粘贴时的操作系统。支持 LF 和 CRLF。
+  - **Bash / zsh**：单引号、双引号、反斜杠续行、常用 ANSI-C `$'...'` 转义（八进制、十六进制、Unicode 和成对的 UTF-16 代理项）。
+  - **CMD**：`^` 续行、双引号内的反斜杠及成对双引号、浏览器 `^"…^"` 包裹的参数、`^"^"` 与 `^\^"` 两种内部引号、转义的百分号与 `&`。
+  - **PowerShell**：反引号续行和双引号内的常见转义、单引号重复、单引号和双引号 here-string。只导入 cURL 命令，不把 `Invoke-WebRequest` 或脚本当成 cURL。
+- 已在引号内转义的 URL 方括号、花括号按 curl 通配语法还原，显式指定 `-g` / `--globoff` 时保留反斜杠。不会展开 URL 通配符产生多个请求。
 - 支持短选项组合及紧贴取值（如 `-fsSLXPOST`、`-m2.5`）、`--选项=值` 和 `--`。先按选项语法取值，再决定能否映射到请求；即使不导入代理选项，`--noproxy '*'` 和 `--proxy https://proxy.example` 也不会占用目标地址。
 - 每次导入一条请求。多个 URL 取首个并提示；遇到 `--next`、缺失必需参数或无法表示的文件与内联数据混合时要求拆分或更正，不把不同请求的凭据和正文合并。
 - **Shell 构造拦截与告警**：
-  - 检测到命令替换 `$(...)`、反引号 `` `...` ``、管道 `|`、多命令串联 `;` / `&&` / `||`、重定向 `>` / `<` 时，**绝不执行任何子命令**，并在 `Losses` 中记录 `curl-shell-construct-blocked` 诊断。
+  - 只读字面参数，**不调用 Shell，不求值环境变量或执行子命令**。按相应终端的引号规则区分数据和指令；遇到命令替换、管道、多命令串联或重定向等结构时阻止导入，返回 `curl-shell-construct-blocked` 诊断或解析错误。无法从没有终端特征的单行命令推断所有引号语义，导入后需核对请求。
 
 ### 2.2 参数映射表
 
@@ -60,8 +64,19 @@
 ### 2.3 桌面端导出与往返
 
 - 导入只打开未保存的调试标签；未指定鉴权时不继承当前项目的默认凭据。导出使用编辑器快照，与发送共享变量解析、API Key 位置、JSON 转义、表单编码和自动媒体类型。不会为预览刷新 OAuth 令牌或读取附件。
-- 默认生成本地可执行的 POSIX cURL，可能包含真实凭据。分享前勾选脱敏并检查正文；任意自由文本中的敏感内容无法全部自动识别。保存到文件时使用系统保存对话框和私有原子写入。
+- “生成代码”默认选择 **Bash / zsh**，也可选 **CMD** 或 **PowerShell 7.3+**。三种格式共用请求参数，最后按终端分别转义。选择在当前窗口中保留，切换终端不重置脱敏开关。默认导出可能包含真实凭据。分享前勾选脱敏并检查网址、请求头和正文；任意自由文本中的敏感内容无法全部自动识别。保存到文件时使用系统保存对话框和私有原子写入。
+- Windows 格式显式调用 `curl.exe`。CMD 仅针对关闭延迟扩展的交互式命令提示符，不适用于 `.bat`；对多行参数、可能发生变量展开的内容或超过 8191 个 UTF-16 码元的命令，清空预览并提示改用其他终端。PowerShell 输出面向 Windows 上 7.3+ 的默认原生参数传递模式，不面向 Windows PowerShell 5.1。所有格式都拒绝 NUL 字节。
 - 导出保留显式超时，空正文与无正文分开处理；普通 multipart 文本使用 `--form-string`，边界由 curl 生成。请将 `<local:槽位>` 替换为本机路径；项目相对路径以 `.goto/` 为基准。
+
+### 2.4 持续回归
+
+- `internal/core/testdata/curl/` 使用合成的 Chrome、Firefox、Postman、Apifox 和 PowerShell 风格样例，不含真实请求或凭据。`TestCURLClipboardMatrix` 先对照独立预期检查方法、URL、重复查询、请求头和正文，再检查各终端导出、脱敏与重导入。`TestCURLPostmanFiles` 单独验证多个文件槽位及文本字段。
+- `TestCURLDraftNoProxyExportReimportAndSend` 用本地回环服务检查原始草稿和三种格式的重导入请求。`TestCURLShellSelector…` 检查实际控件切换、脱敏、预览与文件的一致性、错误后恢复。它们不执行复制的命令，不能替代真实终端验证。
+
+```sh
+go test -count=1 ./internal/core ./internal/desktop -run 'CURL|TestHeaderExport'
+go test ./internal/core -run '^$' -fuzz '^FuzzCURLShellRoundTrip$' -fuzztime=20s
+```
 
 ---
 

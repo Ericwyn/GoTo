@@ -1,0 +1,4 @@
+curl 'https://example.com/upload' \
+  -X POST \
+  -H 'Content-Type: multipart/form-data; boundary=demo' \
+  --data-binary $'--demo\r\nContent-Disposition: form-data; name="note"\r\n\r\nhello\r\n--demo--\r\n'

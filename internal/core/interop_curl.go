@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -35,25 +34,6 @@ type CURLExportResult struct {
 	SecretRefs     []string   `json:"secretRefs,omitempty" yaml:"secretRefs,omitempty"`
 	LocalFileSlots []string   `json:"localFileSlots,omitempty" yaml:"localFileSlots,omitempty"`
 	Notes          []LossItem `json:"notes,omitempty" yaml:"notes,omitempty"`
-}
-
-func looksLikeCURLInput(raw string) bool {
-	for line := range strings.SplitSeq(strings.TrimPrefix(raw, "\ufeff"), "\n") {
-		t := strings.TrimSpace(line)
-		if t == "" || strings.HasPrefix(t, "#") {
-			continue
-		}
-		return startsCURLCommand(t)
-	}
-	return false
-}
-
-func startsCURLCommand(line string) bool {
-	if idx := strings.IndexAny(line, " \t\r\n\\"); idx >= 0 {
-		line = line[:idx]
-	}
-	cmd := filepath.Base(strings.Trim(line, `"'`))
-	return strings.EqualFold(cmd, "curl") || strings.EqualFold(cmd, "curl.exe")
 }
 
 // StageCURLImport parses a curl command string in pure Go and stages the
@@ -214,15 +194,6 @@ func ParseCURLCommand(raw string, opts ImportOptions) (*CURLParsed, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(tokens) == 0 {
-		return nil, errors.New("empty curl command")
-	}
-
-	cmd := strings.ToLower(filepath.Base(tokens[0]))
-	if cmd != "curl" && cmd != "curl.exe" {
-		return nil, fmt.Errorf("expected curl command, got %q", tokens[0])
-	}
-
 	out := &CURLParsed{
 		Losses:  lexLosses,
 		Blocked: blocked,
@@ -575,189 +546,8 @@ func ParseCURLCommand(raw string, opts ImportOptions) (*CURLParsed, error) {
 	return out, nil
 }
 
-func tokenizeCURL(raw string) (tokens []string, losses []LossItem, blocked bool, err error) {
-	src := strings.TrimPrefix(raw, "\ufeff")
-
-	var cur strings.Builder
-	inToken := false
-	inSingle := false
-	inDouble := false
-	inAnsiSingle := false
-
-	for i := 0; i < len(src); i++ {
-		ch := src[i]
-
-		if inSingle {
-			if ch == '\'' {
-				inSingle = false
-			} else {
-				cur.WriteByte(ch)
-			}
-			continue
-		}
-
-		if inAnsiSingle {
-			if ch == '\'' {
-				inAnsiSingle = false
-				continue
-			}
-			if ch == '\\' && i+1 < len(src) {
-				i++
-				switch src[i] {
-				case 'n':
-					cur.WriteByte('\n')
-				case 'r':
-					cur.WriteByte('\r')
-				case 't':
-					cur.WriteByte('\t')
-				case 'a', 'b', 'f', 'v', 'x', 'u', 'U':
-					// ANSI-C escapes in browser-generated bash copies. Preserve
-					// unknown or incomplete escapes instead of dropping bytes.
-					if v, multi, tail, e := strconv.UnquoteChar(src[i-1:], '\''); e == nil {
-						if multi {
-							cur.WriteRune(v)
-						} else {
-							cur.WriteByte(byte(v))
-						}
-						i = len(src) - len(tail) - 1
-					} else {
-						cur.WriteString(src[i-1 : i+1])
-					}
-				case '\\', '\'', '"':
-					cur.WriteByte(src[i])
-				default:
-					cur.WriteByte('\\')
-					cur.WriteByte(src[i])
-				}
-				continue
-			}
-			cur.WriteByte(ch)
-			continue
-		}
-
-		// Recognize both line endings without changing literal CRLF bytes in
-		// quoted payloads. curl.exe copies can also use cmd's caret continuation.
-		if ch == '\\' || (ch == '^' && !inDouble && len(tokens) > 0 && strings.EqualFold(tokens[0], "curl.exe")) {
-			if strings.HasPrefix(src[i+1:], "\r\n") {
-				i += 2
-				continue
-			}
-			if strings.HasPrefix(src[i+1:], "\n") {
-				i++
-				continue
-			}
-		}
-
-		if inDouble {
-			if ch == '"' {
-				inDouble = false
-				continue
-			}
-			if ch == '\\' && i+1 < len(src) {
-				next := src[i+1]
-				if next == '"' || next == '\\' || next == '$' || next == '`' {
-					cur.WriteByte(next)
-					i++
-					continue
-				}
-			}
-			if ch == '`' || (ch == '$' && i+1 < len(src) && src[i+1] == '(') {
-				blocked = true
-				losses = append(losses, LossItem{
-					Code:     "curl-shell-construct-blocked",
-					Severity: LossBlocked,
-					Message:  "shell command substitution ($(...) or backticks) inside double quotes is blocked; GoTo never executes shell subcommands",
-				})
-			}
-			cur.WriteByte(ch)
-			continue
-		}
-
-		if ch == '\\' {
-			if i+1 < len(src) {
-				i++
-				inToken = true
-				cur.WriteByte(src[i])
-				continue
-			}
-			continue
-		}
-
-		if ch == '#' && !inToken {
-			for i < len(src) && src[i] != '\n' {
-				i++
-			}
-			continue
-		}
-
-		if ch == '$' && i+1 < len(src) && src[i+1] == '\'' {
-			inToken = true
-			inAnsiSingle = true
-			i++
-			continue
-		}
-
-		if ch == '`' || (ch == '$' && i+1 < len(src) && src[i+1] == '(') {
-			blocked = true
-			losses = append(losses, LossItem{
-				Code:     "curl-shell-construct-blocked",
-				Severity: LossBlocked,
-				Message:  "shell command substitution ($(...) or backticks) is blocked; GoTo never invokes a shell",
-			})
-			inToken = true
-			cur.WriteByte(ch)
-			continue
-		}
-
-		chain := ch == '&' && (!inToken || i+1 == len(src) || strings.ContainsRune("& \r\n\t", rune(src[i+1])))
-		if ch == '\n' && len(tokens) > 0 && startsCURLCommand(strings.TrimLeft(src[i+1:], " \t")) {
-			chain = true
-		}
-		if ch == ';' || ch == '|' || ch == '>' || ch == '<' || chain {
-			blocked = true
-			losses = append(losses, LossItem{
-				Code:     "curl-shell-construct-blocked",
-				Severity: LossBlocked,
-				Message:  fmt.Sprintf("unquoted shell operator %q is blocked; import only accepts a single curl invocation without pipes, redirections, or chained commands", string(ch)),
-			})
-			break
-		}
-
-		if ch == '\'' {
-			inToken = true
-			inSingle = true
-			continue
-		}
-		if ch == '"' {
-			inToken = true
-			inDouble = true
-			continue
-		}
-
-		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
-			if inToken {
-				tokens = append(tokens, cur.String())
-				cur.Reset()
-				inToken = false
-			}
-			continue
-		}
-
-		inToken = true
-		cur.WriteByte(ch)
-	}
-
-	if inSingle || inDouble || inAnsiSingle {
-		return nil, losses, true, errors.New("unterminated quote in curl command")
-	}
-	if inToken {
-		tokens = append(tokens, cur.String())
-	}
-	return tokens, losses, blocked, nil
-}
-
 func looksLikeURLToken(tok string) bool {
-	lower := strings.ToLower(tok)
+	lower := strings.ToLower(tok[:min(len(tok), len("localhost"))])
 	return strings.HasPrefix(lower, "http://") ||
 		strings.HasPrefix(lower, "https://") ||
 		strings.HasPrefix(lower, "{{") ||

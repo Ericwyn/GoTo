@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/Ericwyn/goto/internal/core"
 )
 
 func openCURLDraftForTest(t *testing.T, a *App, command string) *Tab {
@@ -48,7 +50,10 @@ func TestCURLDraftNoProxyExportReimportAndSend(t *testing.T) {
   '%s/items?token=demo%%2Bvalue' \
   -H 'Content-Type: application/json' \
   --data '{"pid":123,"limit":5}'`, server.URL)
-	for pass := range 2 {
+	// Send the original draft, then each exported file after reimporting
+	// it. Never execute clipboard commands, even in this loopback test.
+	shells := []core.CURLShell{core.CURLPOSIX, core.CURLCMD, core.CURLPowerShell}
+	for pass := 0; pass <= len(shells); pass++ {
 		tab := openCURLDraftForTest(t, a, cmd)
 		if tab.URL != server.URL+"/items" || tab.Method != "POST" || tab.Timeout != "10s" || len(a.undefinedFor(tab)) != 0 {
 			t.Fatalf("pass %d: incorrect draft %s %s timeout=%s", pass, tab.Method, tab.URL, tab.Timeout)
@@ -64,7 +69,11 @@ func TestCURLDraftNoProxyExportReimportAndSend(t *testing.T) {
 		if err != nil || resp.Status != http.StatusNoContent {
 			t.Fatalf("pass %d: HTTP response %+v / %v", pass, resp, err)
 		}
+		if pass == len(shells) {
+			break
+		}
 		st := a.Interop()
+		st.ExportCURLShell = int(shells[pass])
 		st.ExportOutputPath, st.ExportOverwrite = "previous-export.zip", true
 		a.OpenExportCURLForActiveRequest()
 		if st.ExportErr != "" || st.ExportOutputPath != "" || st.ExportOverwrite || !strings.Contains(st.ExportPreviewText, "demo%2Bvalue") {
@@ -87,7 +96,7 @@ func TestCURLDraftNoProxyExportReimportAndSend(t *testing.T) {
 		}
 		st.ExportOpen = false
 	}
-	if len(ps.project.Requests) != 0 || len(ps.tabs) != 2 {
+	if len(ps.project.Requests) != 0 || len(ps.tabs) != len(shells)+1 {
 		t.Fatal("round trip must not create a project request or reuse the old draft")
 	}
 }

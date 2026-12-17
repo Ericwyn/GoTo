@@ -1,0 +1,6 @@
+curl --url 'https://example.com/items?filter\[type\]=a%2Bb&tag=one&tag=two' \
+  -H 'accept: application/json' \
+  -H 'sec-ch-ua: "Not-A.Brand";v="99", "Chromium";v="123"' \
+  -H 'content-type: application/json' \
+  -b 'sid=sample-cookie; lang=zh' \
+  --data-raw $'{"note":"it\'s ready\u0021"}'

@@ -58,6 +58,7 @@ type InteropState struct {
 	ExportTargetReqRel string
 	ExportTargetEnvID  string
 	ExportCURLRedact   bool
+	ExportCURLShell    int // core.CURLShell, retained for this window
 	ExportOutputPath   string
 	ExportOverwrite    bool
 	ExportPreviewText  string
@@ -470,15 +471,9 @@ func (a *App) RefreshExportPreview() {
 		if sourceTab != nil {
 			secrets = a.secretsForTab(sourceTab)
 		}
-		var (
-			res *core.CURLExportResult
-			err error
-		)
-		if st.ExportCURLRedact {
-			res, err = core.ExportRedactedCURL(p, entry, st.ExportTargetEnvID, secrets)
-		} else {
-			res, err = core.ExportCURL(p, entry, st.ExportTargetEnvID, secrets)
-		}
+		res, err := core.ExportCURLWithOptions(p, entry, st.ExportTargetEnvID, secrets, core.CURLExportOptions{
+			Shell: core.CURLShell(st.ExportCURLShell), Redact: st.ExportCURLRedact,
+		})
 		if err != nil {
 			st.ExportErr = err.Error()
 			return

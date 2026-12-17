@@ -1,0 +1,8 @@
+curl --location --request PUT 'https://example.com/items?locale=zh%2DCN' \
+  --header 'User-Agent: Apifox/1.0.0 (https://apifox.com)' \
+  --header 'Authorization: Bearer sample-bearer' \
+  --header 'Content-Type: application/json' \
+  --data-raw '{
+    "id": 9007199254740993,
+    "name": "示例商品"
+  }'

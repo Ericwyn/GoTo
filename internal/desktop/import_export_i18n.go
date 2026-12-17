@@ -16,7 +16,7 @@ type interopMessages struct {
 	CodeModalTitle                                                                  string
 	CodeLanguageLabel                                                               string
 	CodeScopeCURL                                                                   string
-	CodeFutureHint                                                                  string
+	CodeCMDHint, CodePowerShellHint                                                 string
 	SourceLabel                                                                     string
 	SourceCURL                                                                      string
 	SourcePostman                                                                   string
@@ -66,6 +66,7 @@ type interopMessages struct {
 	SaveToFileButton         string
 	ExportPreviewHeading     string
 	ExportSecurityNote       string
+	ExportRedactedCURLNote   string
 	ExportRawCredentialNote  string
 	ExportSelectionHint      string
 	ExportGroupSingle        string
@@ -187,9 +188,10 @@ var interopEN = interopMessages{
 	ImportModalTitle:     "Import & Interoperability Preview",
 	ExportModalTitle:     "Export Requests & Collections",
 	CodeModalTitle:       "Generate Code",
-	CodeLanguageLabel:    "Language",
-	CodeScopeCURL:        "Current request only · generates one executable cURL command.",
-	CodeFutureHint:       "cURL is available now; more languages can be added without changing this flow.",
+	CodeLanguageLabel:    "Shell",
+	CodeScopeCURL:        "For Bash or zsh on macOS, Linux, WSL or Git Bash.",
+	CodeCMDHint:          "Paste into Windows Command Prompt with delayed expansion off, not a .bat file.",
+	CodePowerShellHint:   "For PowerShell 7.3+ on Windows with default argument passing, not Windows PowerShell 5.1.",
 	SourceLabel:          "Import Source",
 	SourceCURL:           "cURL Command",
 	SourcePostman:        "Postman JSON",
@@ -201,7 +203,7 @@ var interopEN = interopMessages{
 	PolicyRename:         "Copy with New ID",
 	PolicyOverwrite:      "Overwrite Existing",
 	PolicySkip:           "Skip Existing",
-	CURLInputLabel:       "cURL Command (Pure Go Parser — Never Invokes Shell)",
+	CURLInputLabel:       "cURL command · Auto-detects Bash, CMD and PowerShell. Never executes the command.",
 	CURLPlaceholder:      "curl -X POST https://api.example.com/v1/items -H 'Authorization: Bearer ...' -d '{\"name\":\"demo\"}'",
 	FilePathLabel:        "Source File Path (.json / .yaml / .goto-bundle.zip)",
 	FilePathPlaceholder:  "/path/to/collection.json or project.goto-bundle.zip",
@@ -239,7 +241,8 @@ var interopEN = interopMessages{
 	SaveToFileButton:         "Export to File",
 	ExportPreviewHeading:     "Preview",
 	ExportSecurityNote:       "Real secrets, cookies, local history, device configs, reports, and host file paths are automatically excluded.",
-	ExportRawCredentialNote:  "This command contains live credentials and environment values. Copy it only in a trusted environment.",
+	ExportRedactedCURLNote:   "Known credentials are masked. Check the URL, headers and body before sharing.",
+	ExportRawCredentialNote:  "This command may contain live credentials and environment values. Copy it only in a trusted environment.",
 	ExportSelectionHint:      "Drag to select any part of the command, then copy the selection.",
 	ExportGroupSingle:        "Single request",
 	ExportGroupBulk:          "Collections & projects",
@@ -348,9 +351,10 @@ var interopZH = interopMessages{
 	ImportModalTitle:     "导入与变更预览",
 	ExportModalTitle:     "导出请求与集合",
 	CodeModalTitle:       "生成代码",
-	CodeLanguageLabel:    "语言",
-	CodeScopeCURL:        "仅当前请求 · 生成一条可执行 cURL 命令。",
-	CodeFutureHint:       "当前支持 cURL，后续可扩展更多语言，无需改变此流程。",
+	CodeLanguageLabel:    "终端",
+	CodeScopeCURL:        "适用于 macOS、Linux、WSL 或 Git Bash。",
+	CodeCMDHint:          "请粘贴到关闭延迟扩展的 Windows 命令提示符中，不适用于 .bat 文件。",
+	CodePowerShellHint:   "适用于 Windows 上的 PowerShell 7.3+ 默认参数模式，不适用于 Windows PowerShell 5.1。",
 	SourceLabel:          "导入来源",
 	SourceCURL:           "cURL 命令",
 	SourcePostman:        "Postman JSON",
@@ -362,7 +366,7 @@ var interopZH = interopMessages{
 	PolicyRename:         "分配新 ID 副本",
 	PolicyOverwrite:      "覆盖已有项",
 	PolicySkip:           "跳过已有项",
-	CURLInputLabel:       "cURL 命令（纯 Go 解析，绝不调用 Shell）",
+	CURLInputLabel:       "cURL 命令 · 自动识别 Bash、CMD 和 PowerShell，只解析不执行",
 	CURLPlaceholder:      "curl -X POST https://api.example.com/v1/items -H 'Authorization: Bearer ...' -d '{\"name\":\"demo\"}'",
 	FilePathLabel:        "源文件路径 (.json / .yaml / .goto-bundle.zip)",
 	FilePathPlaceholder:  "/path/to/collection.json 或 project.goto-bundle.zip",
@@ -400,7 +404,8 @@ var interopZH = interopMessages{
 	SaveToFileButton:         "导出至文件",
 	ExportPreviewHeading:     "预览",
 	ExportSecurityNote:       "真实密钥、Cookie、执行历史、设备配置、测试报告及本机绝对路径已自动排除。",
-	ExportRawCredentialNote:  "此命令包含真实凭据和环境变量值，请只在可信环境中复制使用。",
+	ExportRedactedCURLNote:   "已隐藏识别到的凭据。分享前请检查网址、请求头和正文中的其他敏感信息。",
+	ExportRawCredentialNote:  "此命令可能包含真实凭据和环境变量值，请只在可信环境中复制使用。",
 	ExportSelectionHint:      "可在命令中拖选任意片段，再复制所选内容。",
 	ExportGroupSingle:        "单个请求",
 	ExportGroupBulk:          "集合与项目",
