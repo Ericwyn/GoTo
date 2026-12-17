@@ -155,6 +155,10 @@ func TestSeparateTitleBarLayoutAndActions(t *testing.T) {
 				if !ok || bar.Y != 0 || bar.W != 1024 || math.Abs(float64(bar.H-40)) > .1 {
 					t.Fatalf("bar not independent: %+v", bar)
 				}
+				title, found := tt.Find("GoTo — 标题栏")
+				if !found || math.Abs(float64(title.X-bar.X-12)) > .1 {
+					t.Fatalf("title should start at the left inset without a second logo: %+v", title)
+				}
 				body, _ := tt.Find("workbench")
 				if body.Y < bar.H {
 					t.Fatalf("bar overlaps workbench: %+v %+v", bar, body)

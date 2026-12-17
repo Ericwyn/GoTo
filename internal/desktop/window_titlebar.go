@@ -3,7 +3,6 @@ package desktop
 import (
 	"github.com/egoist/mygo/ui"
 
-	"github.com/Ericwyn/goto/internal/brand"
 	"github.com/Ericwyn/goto/internal/desktop/uikit"
 )
 
@@ -66,12 +65,7 @@ func renderWindowTitleBar(c *ui.Context, host window, title string, m *messages)
 	})
 	bar.Children(func() {
 		windowDragRegion(c).Grow(1).AlignSelf(ui.Stretch).Justify(ui.Center).Clip().Children(func() {
-			ui.Row(c).Gap(6 * unit).AlignItems(ui.Center).Children(func() {
-				if logo := brand.Logo(); logo != nil {
-					ui.Image(c, logo).Size(16*unit, 16*unit).Shrink(0).Label("window-titlebar-logo")
-				}
-				ui.Text(c, title).FontSize(12 * unit).FixedLineHeight(16 * unit).Height(16 * unit).FontWeight(600).TextColor(colors.text).SingleLine()
-			})
+			ui.Text(c, title).FontSize(12 * unit).FixedLineHeight(16 * unit).Height(16 * unit).FontWeight(600).TextColor(colors.text).SingleLine()
 		})
 		if titleBarButton(c, titleBarMinimizeIcon, m.WindowMinimize, colors).Disabled(!canControl).Clicked() && canControl {
 			controls.Minimize()
